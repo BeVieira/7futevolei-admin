@@ -183,9 +183,14 @@ const options: swaggerJsdoc.Options = {
         BulkCreateInput: {
           type: "object",
           description:
-            "Cada timeSlot representa um horário (sempre com 1h de duração, endTime é calculado automaticamente). O array `levels` define uma quadra por posição — o tamanho do array é a quantidade de quadras naquele horário, e cada valor é o nível daquela quadra especificamente. Capacidade de cada turma é fixa em 8.",
+            "Posta o rascunho de um dia. Cada timeSlot representa um horário (sempre com 1h de duração, endTime é calculado automaticamente) e `courts` tem uma turma por quadra, cada uma com seu nível e, opcionalmente, as inscrições prévias do admin, na ordem em que entram (confirmado até encher o lado, depois lista de espera). Turmas e inscrições são criadas numa transação só: um aluno sem lado no perfil (409), duplicado na mesma turma (409) ou inexistente (404) cancela o lote inteiro. Capacidade de cada turma é fixa em 8.",
           properties: {
             date: { type: "string", format: "date", example: "2026-08-14" },
+            lockAt: {
+              type: "string",
+              pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$",
+              example: "20:00",
+            },
             timeSlots: {
               type: "array",
               items: {
@@ -196,18 +201,39 @@ const options: swaggerJsdoc.Options = {
                     pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$",
                     example: "18:00",
                   },
-                  levels: {
+                  courts: {
                     type: "array",
                     description:
-                      "Um nível por quadra, na ordem em que as quadras serão criadas.",
+                      "Uma turma por quadra, na ordem em que as quadras serão criadas.",
                     items: {
-                      type: "string",
-                      enum: ["Iniciante", "Intermediário", "Avançado"],
+                      type: "object",
+                      properties: {
+                        classLevel: {
+                          type: "string",
+                          enum: ["Iniciante", "Intermediário", "Avançado"],
+                        },
+                        enrollees: {
+                          type: "array",
+                          items: {
+                            $ref: "#/components/schemas/AdminEnrollInput",
+                          },
+                        },
+                      },
+                      required: ["classLevel"],
                     },
-                    example: ["Iniciante", "Intermediário", "Avançado"],
+                    example: [
+                      {
+                        classLevel: "Iniciante",
+                        enrollees: [
+                          { userId: 12 },
+                          { guestName: "João", side: "LEFT" },
+                        ],
+                      },
+                      { classLevel: "Avançado", enrollees: [] },
+                    ],
                   },
                 },
-                required: ["startTime", "levels"],
+                required: ["startTime", "courts"],
               },
             },
           },

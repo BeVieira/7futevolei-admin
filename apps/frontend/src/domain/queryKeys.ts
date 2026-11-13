@@ -1,6 +1,7 @@
 export enum DomainQueryKey {
   Classes = "classes",
   ClassDetail = "class",
+  ClassDraft = "classDraft",
   MyEnrollments = "myEnrollments",
   GuestEnrollments = "guestEnrollments",
   Me = "me",
@@ -37,6 +38,9 @@ export const queryKeys = {
       "openingNotificationToday",
     ] as const,
   },
+  // Rascunho do dia do admin — vem do navegador, não da API. Fora de
+  // `Classes` de propósito: invalidar as turmas não relê o rascunho.
+  classDraft: [DomainQueryKey.ClassDraft] as const,
   push: {
     status: [DomainQueryKey.PushStatus] as const,
     inviteDismissed: [DomainQueryKey.PushInvite] as const,

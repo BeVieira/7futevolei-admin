@@ -249,7 +249,9 @@ src/domain/
       getClassesByDate.ts    # useGetClassesByDate
       getClassById.ts        # useGetClassById (visão pública: só nomes)
       getClassAdminDetailById.ts # useGetClassAdminDetailById (admin: convidado + comprovantes)
-      createClassesForDay.ts # useCreateClassesForDay
+      getClassDraft.ts       # useGetClassDraft (rascunho do dia, do localStorage; `null` = sem rascunho)
+      saveClassDraft.ts      # useSaveClassDraft (grava/descarta o rascunho — a tela edita com as funções puras do service)
+      publishClassDraft.ts   # usePublishClassDraft ("Postar turmas": POST /bulk com turmas + inscrições, depois apaga o rascunho)
       updateClass.ts         # useUpdateClass
       deleteClass.ts         # useDeleteClass
       getOpeningNotificationToday.ts # useGetOpeningNotificationToday (último aviso "turmas abertas" de hoje)
@@ -480,7 +482,8 @@ Todo nome de ação — em `api.ts`, `service.ts` e `useCases/` — é um verbo 
 o que está sendo afetado, deixando o parâmetro necessário óbvio pelo nome,
 sem precisar abrir o arquivo:
 
-- "Estou criando aulas para um dia" → `createClassesForDay(date, timeSlots)`
+- "Estou criando aulas para um dia" → `createClassesForDay(input)`
+- "Estou postando o rascunho do dia" → `publishClassDraft(draft)`
 - "Estou pegando as aulas de uma data" → `getClassesByDate(date)`
 - "Estou pegando uma aula pelo id" → `getClassById(id)`
 - "Estou me inscrevendo numa aula (usuário da sessão)" →
@@ -562,6 +565,26 @@ autoexplicativa.
   precisa de `try/catch`, `queryKey` manual, nem `useQuery`/`useMutation`
   crus (ver seção de telas, abaixo).
 
+## Estado local que a tela edita muito: rascunho no cache do react-query
+
+O rascunho de turmas do admin (`ClassDraft`) não vem da API, mas segue o
+mesmo caminho de qualquer dado de domínio, no padrão do convite de push
+(`useGetPushInviteDismissed`/`useDismissPushInvite`):
+
+- **Storage no `service.ts`** (`readClassDraft`/`saveClassDraft`/
+  `clearClassDraft`), com `try/catch` — `localStorage` pode lançar.
+- **Edições como funções puras no `service.ts`**
+  (`addEnrolleeToDraftCourt`, `removeCourtFromDraft`,
+  `previewDraftCourt`...): recebem o rascunho e devolvem um novo. A tela
+  chama direto (são leitura/transformação) e entrega o resultado a **uma**
+  mutation só, `useSaveClassDraft` — em vez de um hook por tipo de edição.
+- **Leitura via `useGetClassDraft`** (`staleTime: Infinity`, key
+  `queryKeys.classDraft`). As mutations atualizam o cache com
+  `setQueryData`, não `invalidateQueries`: o cache é a fonte da verdade
+  mesmo quando o storage falhou, então não dá pra "reler".
+- A key fica **fora** de `queryKeys.classes` de propósito: invalidar as
+  turmas (ex. depois de postar) não deve reler o rascunho.
+
 ## `queryKeys.ts`: um enum central, não strings soltas
 
 `src/domain/queryKeys.ts` — um arquivo só, compartilhado por **todos** os
@@ -642,7 +665,7 @@ const enrollMutation = useEnrollStudent(session.id);
 - A invalidação de cache (o que recarrega depois de uma mutation) é
   responsabilidade do **hook do caso de uso**, não da tela: o `onSuccess`
   que chama `queryClient.invalidateQueries` mora dentro do
-  `useEnrollStudent`/`useCreateClassesForDay`/etc., não em cada componente
+  `useEnrollStudent`/`usePublishClassDraft`/etc., não em cada componente
   que os usa. Isso substitui a antiga prop `onChange` passada manualmente
   entre componentes.
 - Estado de UI local que uma ação de sucesso precisa mexer (fechar um

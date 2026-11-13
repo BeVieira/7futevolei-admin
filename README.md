@@ -96,10 +96,13 @@ o celular pro IP certo.
   `/login` sem sessão válida.
 - Escolher a data via um calendário em modal, com um indicador visual nos
   dias que já têm turma cadastrada.
-- Criar o dia de aulas em lote: um ou mais horários, cada um com uma ou
-  mais quadras (até 3), cada quadra com seu próprio nível.
-- Definir um horário de trava de lista (opcional) na criação em lote —
-  vale para todas as turmas criadas naquela leva.
+- Criar as turmas de um dia como **rascunho**: um ou mais horários, cada
+  um com uma ou mais quadras (até 8), cada quadra com seu próprio nível.
+  O rascunho fica só no navegador do admin, que já pode inscrever alunos
+  e convidados nele; "Postar turmas" publica turmas e inscrições de uma
+  vez (ver `DOMAIN_RULES.md`).
+- Definir um horário de trava de lista (opcional) no rascunho — vale
+  para todas as turmas dele.
 - Editar uma turma já criada: nível, capacidade e horário de trava.
   Mudar a capacidade reencaixa confirmados/lista de espera automaticamente
   (ver `DOMAIN_RULES.md`).

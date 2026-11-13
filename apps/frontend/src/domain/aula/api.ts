@@ -5,7 +5,7 @@ import {
   ClassOpeningNotification,
   ClassSessionDetail,
   ClassSessionSummary,
-  TimeSlotInput,
+  CreateClassesForDayInput,
 } from "./types";
 
 const BASE_URL = `${API_BASE_URL}/class-sessions`;
@@ -35,14 +35,12 @@ function getNextAvailableDate(): Promise<string> {
 }
 
 function createClassesForDay(
-  date: string,
-  timeSlots: TimeSlotInput[],
-  lockAt?: string,
+  input: CreateClassesForDayInput,
 ): Promise<ClassSessionSummary[]> {
   return apiFetch(`${BASE_URL}/bulk`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ date, timeSlots, lockAt }),
+    body: JSON.stringify(input),
   }).then(res => handleResponse(res));
 }
 

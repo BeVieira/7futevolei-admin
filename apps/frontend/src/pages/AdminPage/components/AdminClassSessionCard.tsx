@@ -10,6 +10,7 @@ import {
   enrollmentService,
   useDeleteClass,
   useGetClassAdminDetailById,
+  useAdminEnrollStudent,
   useRemoveEnrollment,
   useUpdateClass,
 } from "@domain";
@@ -31,6 +32,13 @@ export function AdminClassSessionCard({ sessionId }: Props) {
   const updateMutation = useUpdateClass(sessionId);
   const deleteMutation = useDeleteClass(sessionId);
   const removeEnrollmentMutation = useRemoveEnrollment(sessionId);
+  const enrollMutation = useAdminEnrollStudent(sessionId);
+
+  // O erro da última tentativa não deve reaparecer ao reabrir o formulário.
+  function closeEnrollForm() {
+    enrollMutation.reset();
+    setAddingStudent(false);
+  }
 
   const busy =
     updateMutation.isPending ||
@@ -244,11 +252,16 @@ export function AdminClassSessionCard({ sessionId }: Props) {
 
       {addingStudent ? (
         <AdminEnrollForm
-          sessionId={sessionId}
+          formId={`session-${sessionId}`}
           sideCapacity={sideCapacity}
           leftCount={leftCount}
           rightCount={rightCount}
-          onClose={() => setAddingStudent(false)}
+          onSubmit={({ enrollee }) =>
+            enrollMutation.mutate(enrollee, { onSuccess: closeEnrollForm })
+          }
+          onClose={closeEnrollForm}
+          isPending={enrollMutation.isPending}
+          error={enrollMutation.error?.message}
         />
       ) : (
         <Button variant="secondary" onClick={() => setAddingStudent(true)}>

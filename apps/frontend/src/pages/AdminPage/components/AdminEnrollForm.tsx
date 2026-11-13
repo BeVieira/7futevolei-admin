@@ -5,16 +5,29 @@ import {
   Side,
   UserSearchResult,
   enrollmentService,
-  useAdminEnrollStudent,
   useSearchUsers,
 } from "@domain";
 
+// O que o admin escolheu: o payload da inscrição e, se for usuário
+// cadastrado, o resultado da busca (nome/foto/lado — o rascunho exibe).
+export type AdminEnrollChoice = {
+  enrollee: AdminEnrollee;
+  user: UserSearchResult | null;
+};
+
 type Props = {
-  sessionId: number;
+  // Prefixo dos `name` dos radios — único por turma na tela.
+  formId: string;
   sideCapacity: number;
   leftCount: number;
   rightCount: number;
+  // Quem usa decide o que "inscrever" faz: na turma postada chama a API,
+  // no rascunho só acrescenta na turma local. Fechar depois do sucesso
+  // também é com quem usa.
+  onSubmit: (choice: AdminEnrollChoice) => void;
   onClose: () => void;
+  isPending?: boolean;
+  error?: string | null;
 };
 
 type Mode = "user" | "guest";
@@ -27,11 +40,14 @@ const SEARCH_DEBOUNCE_MS = 300;
 // que entra no lado do perfil dele, ou um convidado só pelo nome, para quem
 // não tem conta — só aí o admin escolhe o lado.
 export function AdminEnrollForm({
-  sessionId,
+  formId,
   sideCapacity,
   leftCount,
   rightCount,
+  onSubmit,
   onClose,
+  isPending = false,
+  error = null,
 }: Props) {
   const [mode, setMode] = useState<Mode>("user");
   const [searchInput, setSearchInput] = useState("");
@@ -42,7 +58,6 @@ export function AdminEnrollForm({
   const [guestName, setGuestName] = useState("");
   const [side, setSide] = useState<Side | "">("");
 
-  const enrollMutation = useAdminEnrollStudent(sessionId);
   const {
     data: results = [],
     isFetching: searching,
@@ -70,7 +85,7 @@ export function AdminEnrollForm({
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!enrollee) return;
-    enrollMutation.mutate(enrollee, { onSuccess: onClose });
+    onSubmit({ enrollee, user: mode === "user" ? selectedUser : null });
   }
 
   return (
@@ -82,7 +97,7 @@ export function AdminEnrollForm({
         <label className="option">
           <input
             type="radio"
-            name={`enroll-mode-${sessionId}`}
+            name={`enroll-mode-${formId}`}
             checked={mode === "user"}
             onChange={() => setMode("user")}
           />
@@ -91,7 +106,7 @@ export function AdminEnrollForm({
         <label className="option">
           <input
             type="radio"
-            name={`enroll-mode-${sessionId}`}
+            name={`enroll-mode-${formId}`}
             checked={mode === "guest"}
             onChange={() => setMode("guest")}
           />
@@ -197,7 +212,7 @@ export function AdminEnrollForm({
           <label className="option num">
             <input
               type="radio"
-              name={`add-side-${sessionId}`}
+              name={`add-side-${formId}`}
               value="LEFT"
               required
               checked={side === "LEFT"}
@@ -209,7 +224,7 @@ export function AdminEnrollForm({
           <label className="option num">
             <input
               type="radio"
-              name={`add-side-${sessionId}`}
+              name={`add-side-${formId}`}
               value="RIGHT"
               required
               checked={side === "RIGHT"}
@@ -221,19 +236,17 @@ export function AdminEnrollForm({
         </div>
       )}
 
-      {enrollMutation.isError && (
-        <p className="text-sm text-negative">{enrollMutation.error.message}</p>
-      )}
+      {error && <p className="text-sm text-negative">{error}</p>}
 
       <div className="flex gap-2">
-        <Button type="submit" disabled={!enrollee || enrollMutation.isPending}>
+        <Button type="submit" disabled={!enrollee || isPending}>
           Inscrever
         </Button>
         <Button
           type="button"
           variant="secondary"
           onClick={onClose}
-          disabled={enrollMutation.isPending}
+          disabled={isPending}
         >
           Cancelar
         </Button>

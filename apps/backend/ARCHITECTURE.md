@@ -328,7 +328,7 @@ async function withSerializableRetry<T>(run: () => Promise<T>): Promise<T> {
 
 Toda função de `enrollment-service.ts` que muda estado (`enrollStudent`,
 `cancelEnrollment`, `removeEnrollmentById`, `updateClassSessionWithRebalance`,
-`deleteClassSessionAndNotify`) segue esse mesmo formato:
+`deleteClassSessionAndNotify`, `createClassSessionsWithEnrollees`) segue esse mesmo formato:
 `withSerializableRetry(() => prisma.$transaction(async (tx) => { ... }, { isolationLevel: Serializable }))`.
 Uma função nova que lê-then-escreve com uma invariante a proteger (capacidade,
 unicidade, etc.) deve seguir o mesmo padrão, não um `prisma.enrollment.create`
@@ -340,6 +340,19 @@ passam as duas pela checagem de "já inscrito" e a segunda bate no
 `@@unique([classSessionId, userId])`. `enrollStudent` traduz esse `P2002`
 pro mesmo `AlreadyEnrolledError` (409) da checagem explícita, em vez de
 deixar virar 500.
+
+### Postar o rascunho: turmas + inscrições numa transação
+
+`POST /class-sessions/bulk` recebe o rascunho do admin (`courts` por
+horário, cada turma com seus `enrollees`) e chama
+`createClassSessionsWithEnrollees`: valida todos os usuários antes de
+escrever (existe, tem `preferredSide`, não aparece duas vezes na mesma
+turma) e cria turmas e inscrições na mesma transação — um erro desfaz o
+lote inteiro, então nunca fica turma publicada pela metade. O status
+(confirmado/espera) é calculado em memória, na ordem do rascunho, e o
+`createdAt` de cada inscrição é escalonado em 1 ms: sem isso todas teriam
+o mesmo instante e a fila FIFO da espera (que ordena por `createdAt`)
+ficaria indefinida.
 
 ## Notificação: depois do commit, fora do retry, sem `await`
 

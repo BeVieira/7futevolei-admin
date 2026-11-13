@@ -11,9 +11,10 @@ import {
   ClassLevel,
   TimeSlotInput,
   aulaService,
-  useCreateClassesForDay,
+  useGetClassDraft,
   useGetClassesByDate,
   useGetNextAvailableDate,
+  useSaveClassDraft,
 } from "@domain";
 import {
   buildLockTimeOptions,
@@ -23,6 +24,7 @@ import {
 } from "@utils";
 
 import { AdminClassSessionCard } from "./components/AdminClassSessionCard";
+import { ClassDraftSection } from "./components/ClassDraftSection";
 import { HorarioBlockEditor } from "./components/HorarioBlockEditor";
 import { NotifyClassesOpenedButton } from "./components/NotifyClassesOpenedButton";
 
@@ -45,7 +47,8 @@ export function AdminPage() {
     useGetClassesByDate(date, { enabled: Boolean(date) });
   const isLoading = isLoadingSessions || !date;
 
-  const createDayMutation = useCreateClassesForDay();
+  const { data: draft = null } = useGetClassDraft();
+  const saveDraftMutation = useSaveClassDraft();
 
   function toggleSlot(slotKey: string) {
     setCollapsedSlots(prev => {
@@ -105,13 +108,15 @@ export function AdminPage() {
     setBlocks(prev => prev.filter((_, i) => i !== index));
   }
 
-  function handleCreateDay(e: FormEvent) {
+  // Gera o rascunho só neste navegador — nada vai pro banco até "Postar
+  // turmas", no fim da página. Um rascunho por vez.
+  function handleGenerateDraft(e: FormEvent) {
     e.preventDefault();
-    createDayMutation.mutate({
-      date,
-      timeSlots: blocks,
-      lockAt: lockAt || undefined,
-    });
+    if (draft) return;
+    saveDraftMutation.mutate(
+      aulaService.buildClassDraft(date, blocks, lockAt || null),
+      { onSuccess: () => setFormCollapsed(true) },
+    );
   }
 
   const groups = aulaService.groupClassesByTimeSlot(sessions);
@@ -140,12 +145,24 @@ export function AdminPage() {
 
       <Card>
         <CollapsibleSectionHeader
-          label="Criar dia de aulas"
+          label="Criar turmas"
           collapsed={formCollapsed}
           onToggle={() => setFormCollapsed(v => !v)}
         />
-        {!formCollapsed && (
-          <form onSubmit={handleCreateDay} className="mt-4 flex flex-col gap-4">
+        {!formCollapsed && draft && (
+          <p className="mt-4 text-sm text-muted">
+            Você já tem um rascunho para{" "}
+            <span className="font-medium text-ink">
+              {formatDateLabel(draft.date)}
+            </span>{" "}
+            no fim da página. Poste ou descarte antes de gerar outro.
+          </p>
+        )}
+        {!formCollapsed && !draft && (
+          <form
+            onSubmit={handleGenerateDraft}
+            className="mt-4 flex flex-col gap-4"
+          >
             <p className="text-sm text-muted">
               Criando para{" "}
               <span className="font-medium text-ink">{formatDateLabel(date)}</span>
@@ -174,8 +191,8 @@ export function AdminPage() {
               <p className="mt-1.5 text-xs text-muted">
                 A lista tranca no dia anterior ({formatPreviousDayLabel(date)}
                 ), no horário escolhido. Após isso, quem já estiver inscrito não
-                poderá mais cancelar. Vale para todas as turmas criadas neste
-                lote.
+                poderá mais cancelar. Vale para todas as turmas deste
+                rascunho.
               </p>
             </div>
 
@@ -202,16 +219,8 @@ export function AdminPage() {
               </Button>
             </div>
 
-            {createDayMutation.isError && (
-              <p className="text-sm text-negative">
-                {createDayMutation.error.message}
-              </p>
-            )}
-
-            <Button type="submit" disabled={createDayMutation.isPending}>
-              {createDayMutation.isPending
-                ? "Criando..."
-                : "Criar dia de aulas"}
+            <Button type="submit" disabled={saveDraftMutation.isPending}>
+              Gerar rascunho
             </Button>
           </form>
         )}
@@ -262,6 +271,13 @@ export function AdminPage() {
           );
         })}
       </div>
+
+      {draft && (
+        <ClassDraftSection
+          draft={draft}
+          onPublished={publishedDate => setManualDate(publishedDate)}
+        />
+      )}
     </div>
   );
 }

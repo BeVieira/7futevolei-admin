@@ -459,3 +459,127 @@ export async function deleteClassSessionAndNotify(classSessionId: number) {
 
   void notifyClassSessionDeleted(classSession, recipients);
 }
+
+// Uma turma nova vinda do rascunho do admin, com as inscrições já na ordem
+// em que entram. `AdminEnrollee` é o mesmo "quem" da inscrição pelo admin
+// (usuário cadastrado ou convidado só pelo nome, nunca com código de
+// cancelamento).
+export type AdminEnrollee = { userId: number } | { guestName: string; side: Side };
+
+export type NewClassSessionWithEnrollees = {
+  date: Date;
+  startTime: string;
+  endTime: string;
+  classLevel: string;
+  capacity: number;
+  lockAt: string | null;
+  enrollees: AdminEnrollee[];
+};
+
+/**
+ * Posta o rascunho do admin: cria todas as turmas e as inscrições prévias
+ * numa transação só — ou entra tudo, ou nada (um aluno sem lado no perfil
+ * derruba o lote inteiro, sem deixar turma pela metade visível pros
+ * alunos). Dentro de cada turma, as inscrições seguem a mesma regra da
+ * inscrição avulsa: confirmado até encher o lado, depois lista de espera, e
+ * o lado de usuário cadastrado é o `preferredSide` atual do perfil (não o
+ * que estava no rascunho). O `createdAt` é escalonado de 1 ms em 1 ms pra
+ * fila FIFO da espera respeitar a ordem do rascunho — sem isso todas as
+ * linhas teriam o mesmo instante e a ordem de promoção ficaria indefinida.
+ */
+export async function createClassSessionsWithEnrollees(
+  sessions: NewClassSessionWithEnrollees[],
+) {
+  return withSerializableRetry(() =>
+    prisma.$transaction(
+      async tx => {
+        const userIds = [
+          ...new Set(
+            sessions.flatMap(s =>
+              s.enrollees.flatMap(e => ("userId" in e ? [e.userId] : [])),
+            ),
+          ),
+        ];
+        const users = await tx.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true, preferredSide: true },
+        });
+        const usersById = new Map(users.map(u => [u.id, u]));
+
+        for (const userId of userIds) {
+          const user = usersById.get(userId);
+          if (!user) {
+            throw new UserNotFoundError();
+          }
+          if (!user.preferredSide) {
+            throw new PreferredSideMissingError(
+              `${user.name} ainda não escolheu o lado no perfil`,
+            );
+          }
+        }
+
+        for (const session of sessions) {
+          const seen = new Set<number>();
+          for (const enrollee of session.enrollees) {
+            if (!("userId" in enrollee)) continue;
+            if (seen.has(enrollee.userId)) {
+              throw new AlreadyEnrolledError(
+                `${usersById.get(enrollee.userId)!.name} está duas vezes na mesma turma`,
+              );
+            }
+            seen.add(enrollee.userId);
+          }
+        }
+
+        const baseTime = Date.now();
+        let sequence = 0;
+        const created = [];
+
+        for (const { enrollees, ...data } of sessions) {
+          const classSession = await tx.classSession.create({ data });
+          const sideCapacity = sideCapacityOf(classSession.capacity);
+          const confirmedBySide: Record<Side, number> = { LEFT: 0, RIGHT: 0 };
+
+          const rows = enrollees.map(enrollee => {
+            const side =
+              "userId" in enrollee
+                ? usersById.get(enrollee.userId)!.preferredSide!
+                : enrollee.side;
+            const status =
+              confirmedBySide[side] < sideCapacity ? "CONFIRMED" : "WAITLISTED";
+            if (status === "CONFIRMED") confirmedBySide[side]++;
+
+            return {
+              classSessionId: classSession.id,
+              ...("userId" in enrollee
+                ? { userId: enrollee.userId }
+                : { guestName: enrollee.guestName }),
+              side,
+              status,
+              createdAt: new Date(baseTime + sequence++),
+            } as const;
+          });
+
+          if (rows.length > 0) {
+            await tx.enrollment.createMany({ data: rows });
+          }
+
+          created.push(
+            await tx.classSession.findUniqueOrThrow({
+              where: { id: classSession.id },
+              include: {
+                enrollments: {
+                  include: { user: { select: { name: true } } },
+                  orderBy: { createdAt: "asc" },
+                },
+              },
+            }),
+          );
+        }
+
+        return created;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+}

@@ -87,7 +87,7 @@ export function HorarioBlockEditor({
           inputMode="numeric"
           pattern="[0-9]*"
           min={1}
-          max={4}
+          max={8}
           value={courtsText}
           onChange={e => handleCourtsChange(e.target.value)}
           onBlur={handleCourtsBlur}

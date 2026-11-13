@@ -144,6 +144,42 @@ fato, não é só limpar cookie no navegador.
 Verificação/aprovação de comprovante continua sendo feita por uma pessoa
 (não é verificação automática de pagamento).
 
+## Criar turmas: rascunho e postagem
+
+Criar as turmas de um dia tem duas etapas:
+
+1. **Gerar rascunho** ("Criar turmas", na tela do admin): o admin escolhe
+   a data, a trava de lista (opcional) e os horários com as quadras/níveis.
+   Isso **não grava nada no banco** — vira um rascunho guardado só no
+   navegador do admin. Nenhum aluno vê essas turmas (nem na tela pública,
+   nem no calendário, nem no "Notificar alunos").
+2. **No rascunho** (fim da página), o admin pode adicionar e remover
+   turmas — uma turma a mais num horário que já existe (até 8 quadras por
+   horário) ou um horário novo — e inscrever alunos cadastrados ou
+   convidados em cada turma, ou remover inscritos. Remover a última turma
+   não apaga o rascunho (fica vazio, e "Postar turmas" desabilitado até ter
+   ao menos uma). Confirmado × lista de espera aparece como previsão, pela ordem
+   em que o admin inscreveu (mesma regra de "Vagas por lado").
+3. **Postar turmas** publica tudo de uma vez: as turmas e as inscrições
+   prévias, **atomicamente** — se qualquer inscrição for inválida (aluno
+   que ainda não escolheu o lado no perfil, o mesmo aluno duas vezes
+   numa turma, conta inexistente), nada é publicado e o rascunho continua
+   lá pra corrigir. Ao postar, a ordem do rascunho vira a ordem de
+   inscrição (`createdAt`), então quem foi inscrito primeiro é confirmado
+   primeiro e fica na frente da fila de espera. O lado de aluno cadastrado
+   é o do perfil **no momento de postar**.
+
+Regras do rascunho:
+
+- **Um rascunho por vez**, por navegador. Com um rascunho aberto, "Gerar
+  rascunho" fica bloqueado até postar ou descartar.
+- Sobrevive a recarregar a página (fica no `localStorage`), mas não é
+  compartilhado: outro admin, ou o mesmo admin em outro aparelho, não vê.
+  Em modo privado/storage bloqueado, vale só enquanto a tela estiver aberta.
+- "Descartar rascunho" (com confirmação) apaga tudo sem publicar.
+- Inscrição prévia não manda notificação (como qualquer inscrição feita
+  pelo admin), e a capacidade é a padrão (8) — editável depois de postada.
+
 ## Vagas por lado, não por turma
 
 A capacidade de uma turma é dividida ao meio entre os dois lados da quadra:
@@ -190,7 +226,8 @@ ação separada que o admin precisa disparar.
 ## Trancar a lista (`lockAt`)
 
 O admin pode definir um horário de corte por turma (o mesmo horário se
-aplica a todas as turmas de uma criação em lote — "Criar dia de aulas").
+aplica a todas as turmas de um rascunho — ver "Criar turmas: rascunho e
+postagem").
 Depois desse horário:
 
 - **O aluno que já está inscrito (logado ou convidado sem conta) não

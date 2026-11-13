@@ -3,16 +3,6 @@ import { CLASS_LEVELS } from "../lib/class-levels";
 
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-const timeSlotSchema = z.object({
-  startTime: z.string().regex(timeRegex, "Expected HH:MM format"),
-  levels: z.array(z.enum(CLASS_LEVELS)).min(1),
-});
-
-export const bulkCreateSchema = z.object({
-  date: z.coerce.date(),
-  timeSlots: z.array(timeSlotSchema).min(1),
-  lockAt: z.string().regex(timeRegex, "Expected HH:MM format").optional(),
-});
 
 export const updateClassSessionSchema = z
   .object({
@@ -55,6 +45,26 @@ export const adminEnrollSchema = z.union([
     })
     .strict(),
 ]);
+
+// Postar o rascunho de um dia: cada horário tem uma turma por quadra
+// (`courts`), e cada turma já pode vir com as inscrições que o admin montou
+// no rascunho, na ordem em que entram (a ordem decide confirmado × espera e
+// a fila FIFO). O limite de inscritos só segura um payload absurdo.
+const draftCourtSchema = z.object({
+  classLevel: z.enum(CLASS_LEVELS),
+  enrollees: z.array(adminEnrollSchema).max(50).default([]),
+});
+
+const timeSlotSchema = z.object({
+  startTime: z.string().regex(timeRegex, "Expected HH:MM format"),
+  courts: z.array(draftCourtSchema).min(1),
+});
+
+export const bulkCreateSchema = z.object({
+  date: z.coerce.date(),
+  timeSlots: z.array(timeSlotSchema).min(1),
+  lockAt: z.string().regex(timeRegex, "Expected HH:MM format").optional(),
+});
 
 // Convidado se inscrevendo sozinho, sem conta: nome digitado e o lado.
 export const guestEnrollSchema = z

@@ -15,6 +15,7 @@ import {
   PreferredSideMissingError,
   UserNotFoundError,
   cancelEnrollment,
+  createClassSessionsWithEnrollees,
   createGuestCancelToken,
   deleteClassSessionAndNotify,
   enrollStudent,
@@ -181,6 +182,8 @@ function serializeDetail<E extends EnrollmentWithUser, Out>(
   };
 }
 
+// Posta o rascunho do admin: turmas do dia + inscrições prévias de cada
+// uma, tudo numa transação (ver `createClassSessionsWithEnrollees`).
 export async function createClassSessionsBulk(req: Request, res: Response) {
   const result = bulkCreateSchema.safeParse(req.body);
 
@@ -191,28 +194,38 @@ export async function createClassSessionsBulk(req: Request, res: Response) {
 
   const { date, timeSlots, lockAt } = result.data;
 
-  const created = await Promise.all(
-    timeSlots.flatMap(slot =>
-      slot.levels.map(classLevel =>
-        prisma.classSession.create({
-          data: {
-            date,
-            startTime: slot.startTime,
-            endTime: addOneHour(slot.startTime),
-            classLevel,
-            capacity: DEFAULT_CAPACITY,
-            lockAt: lockAt ?? null,
-          },
-        }),
+  try {
+    const created = await createClassSessionsWithEnrollees(
+      timeSlots.flatMap(slot =>
+        slot.courts.map(court => ({
+          date,
+          startTime: slot.startTime,
+          endTime: addOneHour(slot.startTime),
+          classLevel: court.classLevel,
+          capacity: DEFAULT_CAPACITY,
+          lockAt: lockAt ?? null,
+          enrollees: court.enrollees,
+        })),
       ),
-    ),
-  );
+    );
 
-  created.sort(byStartTimeThenLevel);
+    created.sort(byStartTimeThenLevel);
 
-  res
-    .status(201)
-    .json(created.map(c => serializeSummary({ ...c, enrollments: [] })));
+    res.status(201).json(created.map(serializeSummary));
+  } catch (error) {
+    if (
+      error instanceof AlreadyEnrolledError ||
+      error instanceof PreferredSideMissingError
+    ) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    if (error instanceof UserNotFoundError) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function listClassDatesByMonth(req: Request, res: Response) {

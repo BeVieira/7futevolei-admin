@@ -88,6 +88,10 @@ const guestEnrollmentRateLimit = rateLimit({
  *         description: Não autenticado
  *       403:
  *         description: Usuário logado não é admin
+ *       404:
+ *         description: Um dos usuários inscritos não existe (nada é criado)
+ *       409:
+ *         description: Um aluno sem lado no perfil, ou o mesmo aluno duas vezes numa turma (nada é criado)
  */
 classSessionRouter.post(
   "/bulk",
