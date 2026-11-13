@@ -61,6 +61,32 @@ o celular pro IP certo.
    então não precisa mexer em `CORS_ORIGIN` nem `VITE_API_URL` pra isso
    funcionar.
 
+## Como testar com HTTPS (login Google, PWA e push no celular)
+
+Por IP da rede local o login com Google não funciona (o Google só aceita
+HTTPS fora de `localhost`), nem instalar o app ou ativar push. Pra isso, o
+ambiente de dev sai por uma URL HTTPS pública do **Tailscale Funnel**:
+
+```bash
+pnpm dev:funnel            # ou ./scripts/dev-funnel.sh; aceita --build etc.
+```
+
+O script liga o Funnel na porta 5173, mostra a URL
+(`https://<máquina>.<tailnet>.ts.net`) e sobe os containers com os logs no
+terminal. **Ctrl+C** para os containers e desliga o Funnel.
+
+Uma vez por máquina:
+
+1. `tailscale login` e `sudo tailscale set --operator=$USER` (pra não
+   precisar de sudo).
+2. No Client ID do Google (Google Cloud Console → Credenciais), cadastrar a
+   URL do Funnel em "Origens JavaScript autorizadas" e
+   `<URL do Funnel>/api/auth/google/callback` em "URIs de redirecionamento
+   autorizados".
+
+A URL é **pública**: enquanto o script roda, qualquer pessoa com o link
+acessa o ambiente local (banco de dev incluído).
+
 ## URLs
 
 - Página pública (aluno): http://localhost:5173
