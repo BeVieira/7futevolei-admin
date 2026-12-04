@@ -17,6 +17,7 @@ import {
   useSaveClassDraft,
 } from "@domain";
 import {
+  addOneHour,
   buildLockTimeOptions,
   formatDateLabel,
   formatPreviousDayLabel,
@@ -100,8 +101,18 @@ export function AdminPage() {
     );
   }
 
+  // O horário novo começa uma hora depois do anterior (aulas de 1h em
+  // sequência: 06:00, 07:00, 08:00...).
   function addBlock() {
-    setBlocks(prev => [...prev, aulaService.buildDefaultTimeSlot()]);
+    setBlocks(prev => {
+      const last = prev[prev.length - 1];
+      return [
+        ...prev,
+        aulaService.buildDefaultTimeSlot(
+          last ? addOneHour(last.startTime) : undefined,
+        ),
+      ];
+    });
   }
 
   function removeBlock(index: number) {
