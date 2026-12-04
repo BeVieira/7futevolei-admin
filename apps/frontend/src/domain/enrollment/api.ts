@@ -1,49 +1,57 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
 import {
   AdminEnrollee,
+  DeviceGuest,
+  GuestMergeResult,
   GuestEnrollee,
   GuestEnrollmentSummary,
   MyEnrollmentSummary,
 } from "./types";
 
-const BASE_URL = `${API_BASE_URL}/class-sessions`;
+const BASE_URL = `${API_BASE_URL}/time-slots`;
 const ENROLLMENTS_URL = `${API_BASE_URL}/enrollments`;
+const GUESTS_URL = `${API_BASE_URL}/guests`;
 
 // Sem corpo: quem se inscreve é o usuário da sessão, no lado do perfil.
-function enrollMeInClass(classId: number) {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments`, {
+function enrollMeInTimeSlot(timeSlotId: number) {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments`, {
     method: "POST",
   }).then(res => handleResponse(res));
 }
 
-function cancelMyEnrollmentInClass(classId: number) {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments/cancel`, {
+function cancelMyEnrollmentInTimeSlot(timeSlotId: number) {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/cancel`, {
     method: "POST",
   }).then(res => handleResponse(res));
 }
 
-function adminEnrollInClass(classId: number, enrollee: AdminEnrollee) {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments/admin`, {
+function adminEnrollInTimeSlot(timeSlotId: number, enrollee: AdminEnrollee) {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/admin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(enrollee),
   }).then(res => handleResponse(res));
 }
 
-// Público: devolve, junto da inscrição, o código pra cancelar depois.
-function enrollGuestInClass(
-  classId: number,
+// Público: manda o código do aparelho (se já tiver) e devolve o código —
+// o mesmo, ou um novo — pra guardar.
+function enrollGuestInTimeSlot(
+  timeSlotId: number,
   enrollee: GuestEnrollee,
+  deviceToken: string | null,
 ): Promise<{ cancelToken: string }> {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments/guest`, {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/guest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(enrollee),
+    body: JSON.stringify(deviceToken ? { ...enrollee, deviceToken } : enrollee),
   }).then(res => handleResponse(res));
 }
 
-function cancelGuestEnrollmentInClass(classId: number, cancelToken: string) {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments/guest/cancel`, {
+function cancelGuestEnrollmentInTimeSlot(
+  timeSlotId: number,
+  cancelToken: string,
+) {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/guest/cancel`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ cancelToken }),
@@ -60,8 +68,24 @@ function lookupGuestEnrollments(
   }).then(res => handleResponse(res));
 }
 
-function removeEnrollment(classId: number, enrollmentId: number) {
-  return apiFetch(`${BASE_URL}/${classId}/enrollments/${enrollmentId}`, {
+function lookupDeviceGuests(deviceTokens: string[]): Promise<DeviceGuest[]> {
+  return apiFetch(`${GUESTS_URL}/lookup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceTokens }),
+  }).then(res => handleResponse(res));
+}
+
+function claimDeviceGuests(deviceTokens: string[]): Promise<GuestMergeResult> {
+  return apiFetch(`${GUESTS_URL}/claim`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceTokens }),
+  }).then(res => handleResponse(res));
+}
+
+function removeEnrollment(timeSlotId: number, enrollmentId: number) {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/${enrollmentId}`, {
     method: "DELETE",
   }).then(res => handleResponse(res));
 }
@@ -71,12 +95,14 @@ function getMyEnrollments(): Promise<MyEnrollmentSummary[]> {
 }
 
 export const enrollmentApi = {
-  enrollMeInClass,
-  cancelMyEnrollmentInClass,
-  adminEnrollInClass,
-  enrollGuestInClass,
-  cancelGuestEnrollmentInClass,
+  enrollMeInTimeSlot,
+  cancelMyEnrollmentInTimeSlot,
+  adminEnrollInTimeSlot,
+  enrollGuestInTimeSlot,
+  cancelGuestEnrollmentInTimeSlot,
   lookupGuestEnrollments,
+  lookupDeviceGuests,
+  claimDeviceGuests,
   removeEnrollment,
   getMyEnrollments,
 };

@@ -1,3 +1,4 @@
+import { ClassLevel } from "@domain/aula/types";
 import { Side } from "@domain/enrollment/types";
 
 export type UserRole = "STUDENT" | "ADMIN";
@@ -13,6 +14,8 @@ export type Me = {
   // Lado em que o usuário é inscrito em toda turma (escolhido uma vez no
   // perfil); `null` = ainda não escolheu e precisa passar pelo /perfil.
   preferredSide: Side | null;
+  // Nível dado pelo professor; `null` = ainda não classificado.
+  level: ClassLevel | null;
 };
 
 // Começo de uma tentativa de login com Google (POST /auth/google/nonce).

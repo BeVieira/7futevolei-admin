@@ -1,24 +1,28 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
 import {
-  AdminClassSessionDetail,
+  AdminTimeSlotDetail,
   ClassLevel,
   ClassOpeningNotification,
-  ClassSessionDetail,
-  ClassSessionSummary,
-  CreateClassesForDayInput,
+  Court,
+  CourtChanges,
+  CreateTimeSlotsForDayInput,
+  TimeSlotChanges,
+  TimeSlotDetail,
+  TimeSlotSummary,
 } from "./types";
 
-const BASE_URL = `${API_BASE_URL}/class-sessions`;
+const BASE_URL = `${API_BASE_URL}/time-slots`;
+const COURTS_URL = `${API_BASE_URL}/courts`;
 
-function getClassesByDate(date: string): Promise<ClassSessionSummary[]> {
+function getTimeSlotsByDate(date: string): Promise<TimeSlotSummary[]> {
   return apiFetch(`${BASE_URL}?date=${date}`).then(res => handleResponse(res));
 }
 
-function getClassById(id: number): Promise<ClassSessionDetail> {
+function getTimeSlotById(id: number): Promise<TimeSlotDetail> {
   return apiFetch(`${BASE_URL}/${id}`).then(res => handleResponse(res));
 }
 
-function getClassAdminDetailById(id: number): Promise<AdminClassSessionDetail> {
+function getTimeSlotAdminDetailById(id: number): Promise<AdminTimeSlotDetail> {
   return apiFetch(`${BASE_URL}/${id}/admin`).then(res => handleResponse(res));
 }
 
@@ -34,9 +38,9 @@ function getNextAvailableDate(): Promise<string> {
     .then(body => body.date);
 }
 
-function createClassesForDay(
-  input: CreateClassesForDayInput,
-): Promise<ClassSessionSummary[]> {
+function createTimeSlotsForDay(
+  input: CreateTimeSlotsForDayInput,
+): Promise<TimeSlotSummary[]> {
   return apiFetch(`${BASE_URL}/bulk`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -44,16 +48,7 @@ function createClassesForDay(
   }).then(res => handleResponse(res));
 }
 
-function updateClass(
-  id: number,
-  changes: Partial<{
-    startTime: string;
-    endTime: string;
-    classLevel: ClassLevel;
-    capacity: number;
-    lockAt: string | null;
-  }>,
-): Promise<ClassSessionSummary> {
+function updateTimeSlot(id: number, changes: TimeSlotChanges): Promise<void> {
   return apiFetch(`${BASE_URL}/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -61,8 +56,33 @@ function updateClass(
   }).then(res => handleResponse(res));
 }
 
-function deleteClass(id: number): Promise<void> {
+function deleteTimeSlot(id: number): Promise<void> {
   return apiFetch(`${BASE_URL}/${id}`, { method: "DELETE" }).then(res =>
+    handleResponse(res),
+  );
+}
+
+function addCourtToTimeSlot(
+  timeSlotId: number,
+  classLevel: ClassLevel,
+): Promise<Court> {
+  return apiFetch(`${BASE_URL}/${timeSlotId}/courts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ classLevel }),
+  }).then(res => handleResponse(res));
+}
+
+function updateCourt(courtId: number, changes: CourtChanges): Promise<Court> {
+  return apiFetch(`${COURTS_URL}/${courtId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  }).then(res => handleResponse(res));
+}
+
+function deleteCourt(courtId: number): Promise<void> {
+  return apiFetch(`${COURTS_URL}/${courtId}`, { method: "DELETE" }).then(res =>
     handleResponse(res),
   );
 }
@@ -87,14 +107,17 @@ function notifyClassesOpened(
 }
 
 export const aulaApi = {
-  getClassesByDate,
-  getClassById,
-  getClassAdminDetailById,
+  getTimeSlotsByDate,
+  getTimeSlotById,
+  getTimeSlotAdminDetailById,
   getClassDatesByMonth,
   getNextAvailableDate,
-  createClassesForDay,
-  updateClass,
-  deleteClass,
+  createTimeSlotsForDay,
+  updateTimeSlot,
+  deleteTimeSlot,
+  addCourtToTimeSlot,
+  updateCourt,
+  deleteCourt,
   getOpeningNotificationToday,
   notifyClassesOpened,
 };

@@ -1,15 +1,8 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
 import { Me } from "@domain/auth/types";
 import { Side } from "@domain/enrollment/types";
-import { UserSearchResult } from "./types";
 
 const BASE_URL = `${API_BASE_URL}/users`;
-
-function searchUsers(search: string): Promise<UserSearchResult[]> {
-  return apiFetch(`${BASE_URL}?search=${encodeURIComponent(search)}`).then(
-    res => handleResponse(res),
-  );
-}
 
 function updateMyName(name: string): Promise<Me> {
   return apiFetch(`${BASE_URL}/me`, {
@@ -27,4 +20,4 @@ function updateMyPreferredSide(preferredSide: Side): Promise<Me> {
   }).then(res => handleResponse(res));
 }
 
-export const userApi = { searchUsers, updateMyName, updateMyPreferredSide };
+export const userApi = { updateMyName, updateMyPreferredSide };

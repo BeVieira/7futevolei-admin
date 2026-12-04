@@ -51,3 +51,9 @@ export function addOneHour(startTime: string): string {
   const endMinutes = totalMinutes % 60;
   return `${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}`;
 }
+
+// "14/11" — data curta pra listas (aceita "YYYY-MM-DD" ou ISO completa).
+export function formatShortDate(dateStr: string): string {
+  const [, month, day] = dateStr.slice(0, 10).split("-");
+  return `${day}/${month}`;
+}

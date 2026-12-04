@@ -1,13 +1,13 @@
 export enum DomainQueryKey {
-  Classes = "classes",
-  ClassDetail = "class",
+  TimeSlots = "timeSlots",
+  TimeSlotDetail = "timeSlot",
   ClassDraft = "classDraft",
   MyEnrollments = "myEnrollments",
   GuestEnrollments = "guestEnrollments",
   Me = "me",
   GoogleSignIn = "googleSignIn",
   PushStatus = "pushStatus",
-  Users = "users",
+  Students = "students",
   PushInvite = "pushInvite",
   PushSync = "pushSync",
 }
@@ -17,24 +17,25 @@ export const queryKeys = {
     me: [DomainQueryKey.Me] as const,
     googleSignIn: [DomainQueryKey.GoogleSignIn] as const,
   },
-  classes: {
-    all: [DomainQueryKey.Classes] as const,
-    byDate: (date: string) => [DomainQueryKey.Classes, date] as const,
-    detail: (id: number) => [DomainQueryKey.ClassDetail, id] as const,
-    // Prefixo de todos os detalhes (públicos e do admin) de qualquer turma.
-    allDetails: [DomainQueryKey.ClassDetail] as const,
+  timeSlots: {
+    all: [DomainQueryKey.TimeSlots] as const,
+    byDate: (date: string) => [DomainQueryKey.TimeSlots, date] as const,
+    detail: (id: number) => [DomainQueryKey.TimeSlotDetail, id] as const,
+    // Prefixo de todos os detalhes (públicos e do admin) de qualquer horário.
+    allDetails: [DomainQueryKey.TimeSlotDetail] as const,
     // Prefixada com `detail(id)` de propósito: toda mutation que invalida o
-    // detalhe público de uma turma também invalida a visão do admin dela.
+    // detalhe público de um horário também invalida a visão do admin dele.
     adminDetail: (id: number) =>
-      [DomainQueryKey.ClassDetail, id, "admin"] as const,
-    // "month" prefixado com Classes de propósito: invalidar queryKeys.classes.all
-    // (ex.: após criar um dia de aulas) também invalida os pontinhos do calendário.
+      [DomainQueryKey.TimeSlotDetail, id, "admin"] as const,
+    // "month" prefixado com TimeSlots de propósito: invalidar
+    // queryKeys.timeSlots.all (ex.: após postar um dia) também invalida os
+    // pontinhos do calendário.
     byMonth: (month: string) =>
-      [DomainQueryKey.Classes, "month", month] as const,
-    nextAvailableDate: [DomainQueryKey.Classes, "nextAvailableDate"] as const,
+      [DomainQueryKey.TimeSlots, "month", month] as const,
+    nextAvailableDate: [DomainQueryKey.TimeSlots, "nextAvailableDate"] as const,
     // Último aviso de "turmas abertas" disparado hoje (admin).
     openingNotificationToday: [
-      DomainQueryKey.Classes,
+      DomainQueryKey.TimeSlots,
       "openingNotificationToday",
     ] as const,
   },
@@ -53,8 +54,15 @@ export const queryKeys = {
     // Inscrições sem conta feitas deste aparelho — quem é vem dos códigos
     // guardados no navegador, então também não leva parâmetro.
     guest: [DomainQueryKey.GuestEnrollments] as const,
+    // Convidados deste aparelho (pra juntar ao perfil) — mesmo prefixo das
+    // inscrições sem conta: invalidar uma invalida a outra.
+    deviceGuests: [DomainQueryKey.GuestEnrollments, "deviceGuests"] as const,
   },
-  users: {
-    search: (search: string) => [DomainQueryKey.Users, search] as const,
+  students: {
+    // Lista inteira (tela "Alunos") e busca (inscrever alguém) com o mesmo
+    // prefixo: classificar um aluno invalida as duas.
+    all: [DomainQueryKey.Students] as const,
+    search: (search: string) =>
+      [DomainQueryKey.Students, "search", search] as const,
   },
 };

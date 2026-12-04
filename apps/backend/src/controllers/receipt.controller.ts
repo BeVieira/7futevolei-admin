@@ -11,10 +11,10 @@ function parseId(value: string): number | null {
 }
 
 export async function submitReceipt(req: Request, res: Response) {
-  const classSessionId = parseId(req.params.id);
+  const timeSlotId = parseId(req.params.id);
   const enrollmentId = parseId(req.params.enrollmentId);
 
-  if (classSessionId === null || enrollmentId === null) {
+  if (timeSlotId === null || enrollmentId === null) {
     res.status(404).json({ error: "Enrollment not found" });
     return;
   }
@@ -26,7 +26,7 @@ export async function submitReceipt(req: Request, res: Response) {
 
   try {
     await receiptService.ensureEnrollmentBelongsToUser(
-      classSessionId,
+      timeSlotId,
       enrollmentId,
       res.locals.user.id,
     );

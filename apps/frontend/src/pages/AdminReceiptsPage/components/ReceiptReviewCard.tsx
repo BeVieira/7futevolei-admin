@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Card, ClassSessionCard, GuestBadge } from "@components";
 import {
   AdminEnrollmentSummary,
+  aulaService,
   enrollmentService,
   receiptService,
-  useGetClassAdminDetailById,
+  useGetTimeSlotAdminDetailById,
   useReviewReceipt,
 } from "@domain";
 
 type Props = {
-  sessionId: number;
+  timeSlotId: number;
 };
 
 const STATUS_BADGE_CLASSES: Record<string, string> = {
@@ -22,8 +23,8 @@ type EntryWithListLabel = AdminEnrollmentSummary & {
   listLabel: string;
 };
 
-export function ReceiptReviewCard({ sessionId }: Props) {
-  const { data: detail, isLoading } = useGetClassAdminDetailById(sessionId);
+export function ReceiptReviewCard({ timeSlotId }: Props) {
+  const { data: detail, isLoading } = useGetTimeSlotAdminDetailById(timeSlotId);
 
   if (isLoading || !detail) {
     return (
@@ -44,7 +45,7 @@ export function ReceiptReviewCard({ sessionId }: Props) {
 
   return (
     <ClassSessionCard
-      title={detail.classLevel}
+      title={`${detail.startTime} - ${detail.endTime}`}
       occupancy={{ filled: approvedCount, total: entries.length }}
       headerRight={
         <span
@@ -58,8 +59,8 @@ export function ReceiptReviewCard({ sessionId }: Props) {
         </span>
       }
     >
-      <p className="num text-[13px] text-muted">
-        {detail.startTime} - {detail.endTime}
+      <p className="text-[13px] text-muted">
+        {aulaService.describeTurmas(detail.courts)}
       </p>
 
       {entries.length === 0 && (
@@ -70,7 +71,7 @@ export function ReceiptReviewCard({ sessionId }: Props) {
         {entries.map(enrollment => (
           <ReceiptReviewRow
             key={enrollment.id}
-            sessionId={sessionId}
+            timeSlotId={timeSlotId}
             enrollment={enrollment}
           />
         ))}
@@ -80,14 +81,14 @@ export function ReceiptReviewCard({ sessionId }: Props) {
 }
 
 type RowProps = {
-  sessionId: number;
+  timeSlotId: number;
   enrollment: EntryWithListLabel;
 };
 
-function ReceiptReviewRow({ sessionId, enrollment }: RowProps) {
+function ReceiptReviewRow({ timeSlotId, enrollment }: RowProps) {
   const [rejecting, setRejecting] = useState(false);
   const [comment, setComment] = useState("");
-  const reviewMutation = useReviewReceipt(sessionId, enrollment.id);
+  const reviewMutation = useReviewReceipt(timeSlotId, enrollment.id);
   const { receipt } = enrollment;
 
   function handleApprove() {

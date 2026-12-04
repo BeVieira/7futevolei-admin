@@ -26,14 +26,14 @@ src/
     AdminPage/
       AdminPage.tsx       # componente da tela — sem index.ts (ver "Telas não têm barrel")
       components/         # componentes usados só pela AdminPage
-        AdminClassSessionCard.tsx
+        AdminTimeSlotSection.tsx
         HorarioBlockEditor.tsx
 
     PublicPage/
       PublicPage.tsx
       components/
-        ClassSessionCard.tsx
-        SideSlots.tsx      # colaborador interno do ClassSessionCard
+        StudentTimeSlotCard.tsx
+        SideSlots.tsx      # colaborador interno do StudentTimeSlotCard
 
   assets/
     index.ts               # barrel raiz: export * de ./icons
@@ -55,13 +55,13 @@ Cada pasta de componentes globais tem um `index.ts` que reexporta os componentes
 - Um arquivo da pasta de componentes locais sempre importa diretamente, sem a necessidade de um arquivo _index.ts_ na pasta _<Tela>/components_:
 
   ```ts
-  import { ClassSessionCard } from "./components/ClassSessionCard";
+  import { StudentTimeSlotCard } from "./components/StudentTimeSlotCard";
   ```
 
 - Dentro da própria pasta, um componente pode importar um colaborador
   interno direto do arquivo, sem passar pelo barrel — evita import
   circular (o barrel reexporta o próprio arquivo que estaria importando
-  dele). Exemplo: `ClassSessionCard.tsx` importa `SideSlots` via
+  dele). Exemplo: `StudentTimeSlotCard.tsx` importa `SideSlots` via
   `import { SideSlots } from "./SideSlots"`, não via `"."`.
 - Um colaborador interno que não é usado por nada fora da pasta (como
   `SideSlots`) **não precisa** entrar no barrel.
@@ -113,9 +113,9 @@ níveis de pasta separam os dois arquivos:
 
 ```ts
 // dentro de src/pages/AdminPage/AdminPage.tsx
-import { aulaService, TimeSlotInput, useGetClassesByDate } from "@domain";
+import { aulaService, TimeSlotInput, useGetTimeSlotsByDate } from "@domain";
 
-// dentro de src/pages/AdminPage/components/AdminClassSessionCard.tsx
+// dentro de src/pages/AdminPage/components/AdminCourtCard.tsx
 import { Card } from "@components";
 import { ClassLevel } from "@domain";
 ```
@@ -238,22 +238,25 @@ cada domínio, a porta de entrada pra quem está fora de `domain/`:
 
 ```
 src/domain/
-  index.ts            # barrel raiz: export * de auth/aula/enrollment/receipt/install/push/user — importe por aqui de fora de domain/
+  index.ts            # barrel raiz: export * de auth/aula/enrollment/receipt/install/push/user/student — importe por aqui de fora de domain/
   queryKeys.ts        # enum + builders de queryKey, compartilhado entre domínios, não entra no barrel raiz
 
-  aula/
+  aula/                 # horários (a unidade de inscrição), quadras, níveis e o rascunho do dia
     types.ts           # shapes que vêm da API (e tipos derivados delas)
     api.ts              # chamadas HTTP cruas, uma função por endpoint
-    service.ts           # espelha o api.ts 1:1 + funções puras de negócio
+    service.ts           # espelha o api.ts 1:1 + funções puras de negócio (turma por nível — `placeInTurma`, rótulos das turmas, rascunho)
     useCases/             # uma ação da tela = um arquivo: função interna + hook
-      getClassesByDate.ts    # useGetClassesByDate
-      getClassById.ts        # useGetClassById (visão pública: só nomes)
-      getClassAdminDetailById.ts # useGetClassAdminDetailById (admin: convidado + comprovantes)
+      getTimeSlotsByDate.ts  # useGetTimeSlotsByDate
+      getTimeSlotById.ts     # useGetTimeSlotById (visão pública: só nomes)
+      getTimeSlotAdminDetailById.ts # useGetTimeSlotAdminDetailById (admin: convidado, nível, quadra, comprovantes)
       getClassDraft.ts       # useGetClassDraft (rascunho do dia, do localStorage; `null` = sem rascunho)
       saveClassDraft.ts      # useSaveClassDraft (grava/descarta o rascunho — a tela edita com as funções puras do service)
-      publishClassDraft.ts   # usePublishClassDraft ("Postar turmas": POST /bulk com turmas + inscrições, depois apaga o rascunho)
-      updateClass.ts         # useUpdateClass
-      deleteClass.ts         # useDeleteClass
+      publishClassDraft.ts   # usePublishClassDraft ("Postar turmas": POST /time-slots/bulk com horários + quadras + inscrições, depois apaga o rascunho)
+      updateTimeSlot.ts      # useUpdateTimeSlot (início/fim/trava)
+      deleteTimeSlot.ts      # useDeleteTimeSlot
+      addCourt.ts            # useAddCourt (turma nova num horário postado)
+      updateCourt.ts         # useUpdateCourt (nível — só com a turma vazia — e/ou vagas; "Editar" do card da turma)
+      deleteCourt.ts         # useDeleteCourt
       getOpeningNotificationToday.ts # useGetOpeningNotificationToday (último aviso "turmas abertas" de hoje)
       notifyClassesOpened.ts # useNotifyClassesOpened (admin: push "turmas abertas"; `force` = repetir no dia)
       index.ts               # barrel: reexporta só os hooks
@@ -262,34 +265,44 @@ src/domain/
   enrollment/
     types.ts
     api.ts
-    service.ts
+    service.ts           # + código do aparelho do convidado (localStorage `guestEnrollmentTokens`)
     useCases/
       enrollStudent.ts        # useEnrollStudent (usuário logado)
-      enrollGuest.ts          # useEnrollGuest (sem conta: nome + lado)
-      adminEnrollStudent.ts   # useAdminEnrollStudent (usuário cadastrado ou convidado)
+      enrollGuest.ts          # useEnrollGuest (sem conta: nome + lado + código do aparelho)
+      adminEnrollStudent.ts   # useAdminEnrollStudent (conta, convidado cadastrado ou convidado novo)
       cancelMyEnrollment.ts   # useCancelMyEnrollment
       cancelGuestEnrollment.ts # useCancelGuestEnrollment (código guardado no aparelho)
       getMyEnrollments.ts     # useGetMyEnrollments
       getGuestEnrollments.ts  # useGetGuestEnrollments (inscrições sem conta deste aparelho)
+      getDeviceGuests.ts      # useGetDeviceGuests (convidados deste aparelho, pra juntar ao perfil)
+      claimDeviceGuests.ts    # useClaimDeviceGuests (junta à conta logada)
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
+
+  student/              # alunos do admin: contas + convidados, com o nível de cada um
+    service.ts             # + puras: filtros/contagem por nível, busca por nome sem acento, chave única (kind + id), possíveis duplicados
+    useCases/
+      getStudents.ts         # useGetStudents (lista inteira — tela "Alunos")
+      searchStudents.ts      # useSearchStudents (busca de inscrever, a partir de 2 letras)
+      setStudentLevel.ts     # useSetStudentLevel (atualização otimista; volta se der erro)
+      mergeGuest.ts          # useMergeGuest (admin junta convidado duplicado)
 
   auth/                 # sessão: usuário logado, login com Google, logout
     useCases/
       getMe.ts               # useGetMe — `data: null` = deslogado
       loadGoogleSignIn.ts    # useLoadGoogleSignIn — script do Google
       logout.ts              # useLogout — desinscreve o push e sai
-                           # service: takeSignupInvite — cookie de 24h do convite "crie sua conta"
+                           # service: isSignupInviteDismissed/dismissSignupInvite — "agora não" do convite "crie sua conta", até fechar o navegador
 
   install/              # app na tela de início: sistema do aparelho, app instalado, pedido nativo
     service.ts             # getPlatform/isIos/isInstalled (o push também usa), vídeo do tutorial
     useCases/
       promptInstall.ts       # usePromptInstall — pedido nativo do Chrome/Edge/Android
 
-  user/                 # perfil do próprio usuário e busca de usuários (admin)
+  user/                 # perfil do próprio usuário
     useCases/
       updateMyName.ts        # useUpdateMyName
-      searchUsers.ts         # useSearchUsers
+      updateMyPreferredSide.ts # useUpdateMyPreferredSide
 ```
 
 Fora de `domain/` (tela, componente global), o import é sempre pelo barrel
@@ -306,7 +319,7 @@ import { aulaService, enrollmentService } from "@domain";
 ```
 
 Um arquivo com colaboradores de mais de um domínio (comum em componente que
-mistura aula + inscrição, tipo `StudentClassSessionCard`) faz **um** import
+mistura aula + inscrição, tipo `StudentTimeSlotCard`) faz **um** import
 só de `@domain`, nunca um por domínio — o barrel raiz existe exatamente
 pra isso. `queryKeys.ts` fica de fora do barrel raiz porque é consumido só
 de dentro de `domain/` (pelos `useCases/`), nunca por uma tela.
@@ -340,13 +353,13 @@ final do arquivo entra uma única const, nomeada `<dominio>Api`/
 
 ```ts
 // domain/aula/api.ts
-function getClassesByDate(date: string) { ... }
-function getClassById(id: number) { ... }
+function getTimeSlotsByDate(date: string) { ... }
+function getTimeSlotById(id: number) { ... }
 // ...
 
 export const aulaApi = {
-  getClassesByDate,
-  getClassById,
+  getTimeSlotsByDate,
+  getTimeSlotById,
   // ...
 };
 ```
@@ -355,13 +368,13 @@ export const aulaApi = {
 // domain/aula/service.ts
 import { aulaApi } from "./api";
 
-function getClassesByDate(date: string) {
-  return aulaApi.getClassesByDate(date);
+function getTimeSlotsByDate(date: string) {
+  return aulaApi.getTimeSlotsByDate(date);
 }
 // ...
 
 export const aulaService = {
-  getClassesByDate,
+  getTimeSlotsByDate,
   // ...
 };
 ```
@@ -370,7 +383,7 @@ Motivo: a superfície pública do módulo fica visível num único lugar (a
 const no final), em vez de espalhada como um `export` por função no meio do
 arquivo — para saber o que um arquivo expõe, basta olhar a const, não ler o
 arquivo inteiro caçando `export`. Constantes internas usadas só dentro do
-arquivo (`DEFAULT_LEVELS`, `STORAGE_KEY`, etc.) e helpers privados
+arquivo (`DEFAULT_COURT_CAPACITY`, `DRAFT_STORAGE_KEY`, etc.) e helpers privados
 (`readStorage`, `writeStorage`) continuam sem `export` e de fora da const —
 só entra na const o que é de fato parte da API pública do módulo.
 
@@ -395,13 +408,13 @@ naquele arquivo:
 // ❌ não faça isso
 import * as api from "./api";
 import type * as aulaTypes from "./types";
-api.getClassById(id);
+api.getTimeSlotById(id);
 const level: aulaTypes.ClassLevel = "Iniciante";
 
 // ✅ faça isso
 import { aulaApi } from "./api";
 import { ClassLevel } from "./types";
-aulaApi.getClassById(id);
+aulaApi.getTimeSlotById(id);
 const level: ClassLevel = "Iniciante";
 ```
 
@@ -446,19 +459,19 @@ nunca `@domain/aula/useCases` direto — e, seguindo a regra de import acima,
 sempre nomeando exatamente o que é usado, nunca como namespace:
 
 ```ts
-// dentro de src/pages/PublicPage/components/StudentClassSessionCard.tsx
+// dentro de src/pages/PublicPage/components/StudentTimeSlotCard.tsx
 import {
   aulaService,
-  ClassSessionSummary,
-  useGetClassById,
+  TimeSlotSummary,
+  useGetTimeSlotById,
   enrollmentService,
   Side,
   useCancelMyEnrollment,
   useEnrollStudent,
 } from "@domain";
 
-type Props = { session: ClassSessionSummary };
-// aulaService.isClassFull(session), aulaService.getSideCapacity(session.capacity)
+type Props = { timeSlot: TimeSlotSummary };
+// aulaService.isTimeSlotFull(timeSlot), aulaService.getSideCapacity(timeSlot.courts)
 // enrollmentService.sideLabel(side)
 ```
 
@@ -470,7 +483,7 @@ daquele arquivo" já vem pré-agrupado num nome só.
 **Dentro** da própria pasta do domínio (o `service.ts` chamando `api.ts`, um
 `useCase` chamando `service.ts`), o import é **direto no arquivo** — `./api`
 quando os dois arquivos estão na mesma pasta (`service.ts` → `api.ts`), `@domain/aula/service`
-quando não estão (`useCases/getClassById.ts` → `service.ts`, um nível
+quando não estão (`useCases/getTimeSlotById.ts` → `service.ts`, um nível
 acima) — nunca através do `index.ts` do próprio domínio, senão vira import
 circular (o `index.ts` reexporta `useCases/`, que importaria de volta o
 `index.ts` que o contém). É a mesma regra já usada para colaboradores
@@ -482,14 +495,14 @@ Todo nome de ação — em `api.ts`, `service.ts` e `useCases/` — é um verbo 
 o que está sendo afetado, deixando o parâmetro necessário óbvio pelo nome,
 sem precisar abrir o arquivo:
 
-- "Estou criando aulas para um dia" → `createClassesForDay(input)`
+- "Estou criando os horários de um dia" → `createTimeSlotsForDay(input)`
 - "Estou postando o rascunho do dia" → `publishClassDraft(draft)`
-- "Estou pegando as aulas de uma data" → `getClassesByDate(date)`
-- "Estou pegando uma aula pelo id" → `getClassById(id)`
-- "Estou me inscrevendo numa aula (usuário da sessão)" →
-  `enrollMeInClass(classId, side)`
-- "Estou cancelando a minha inscrição numa aula" →
-  `cancelMyEnrollmentInClass(classId)`
+- "Estou pegando os horários de uma data" → `getTimeSlotsByDate(date)`
+- "Estou pegando um horário pelo id" → `getTimeSlotById(id)`
+- "Estou me inscrevendo num horário (usuário da sessão)" →
+  `enrollMeInTimeSlot(timeSlotId)`
+- "Estou cancelando a minha inscrição num horário" →
+  `cancelMyEnrollmentInTimeSlot(timeSlotId)`
 
 Evite nomes genéricos (`update`, `fetchData`, `handleSubmit`) e payloads
 opacos (`{ ...payload }`) quando os parâmetros nomeados deixam a assinatura
@@ -506,16 +519,16 @@ autoexplicativa.
   **mesmo nome** da função correspondente em `api.ts` — isso é esperado, não
   um code smell, porque a cadeia de chamada é estrita (ver seção abaixo):
   - **Espelho do `api.ts`**: uma função por chamada de rede, mesmo nome,
-    corpo de uma linha (`return api.getClassById(id)`). Existe **só** para
+    corpo de uma linha (`return api.getTimeSlotById(id)`). Existe **só** para
     alimentar o caso de uso correspondente — é a única razão dessa função
     existir, então a tela nunca a chama (ver "Regra de import entre as
     camadas", abaixo).
   - **Funções puras de negócio**: sem I/O, síncronas, mas que só fazem
     sentido porque conhecem um tipo/regra do domínio — agrupar aulas por
-    horário (`ClassSessionSummary`), calcular capacidade de um lado da
-    quadra, decidir o próximo nível padrão de quadra (`DEFAULT_LEVELS`),
+    horário (`TimeSlotSummary`), calcular capacidade de um lado da
+    quadra, dizer se um aluno pode jogar numa quadra pelo nível (`canJoinCourtLevel`),
     traduzir um `Side`/`ReceiptStatus` pra label. Essas a tela **pode**
-    chamar direto pelo objeto exportado (`aulaService.isClassFull(...)`).
+    chamar direto pelo objeto exportado (`aulaService.isTimeSlotFull(...)`).
 
   O teste pra saber se uma função pura é "de negócio" (fica em `service.ts`)
   ou é só um **util genérico**: ela precisa conhecer algum tipo ou regra
@@ -543,25 +556,25 @@ autoexplicativa.
      de a tela chegar nessa ação. A tela nunca vê a função async, só o
      hook:
   ```ts
-  // domain/aula/useCases/getClassesByDate.ts
-  async function getClassesByDate(date: string) {
+  // domain/aula/useCases/getTimeSlotsByDate.ts
+  async function getTimeSlotsByDate(date: string) {
     try {
-      return await aulaService.getClassesByDate(date);
+      return await aulaService.getTimeSlotsByDate(date);
     } catch (err) {
       throw toActionError(err, "Erro ao carregar aulas");
     }
   }
 
-  export function useGetClassesByDate(date: string) {
+  export function useGetTimeSlotsByDate(date: string) {
     return useQuery({
-      queryKey: queryKeys.classes.byDate(date),
-      queryFn: () => getClassesByDate(date),
+      queryKey: queryKeys.timeSlots.byDate(date),
+      queryFn: () => getTimeSlotsByDate(date),
       refetchInterval: LIVE_REFRESH_INTERVAL_MS,
     });
   }
   ```
   Mesmo um caso de uso que só repassa para o `service` (ex.:
-  `getClassesByDate`) ganha seu arquivo — é o que garante que a tela nunca
+  `getTimeSlotsByDate`) ganha seu arquivo — é o que garante que a tela nunca
   precisa de `try/catch`, `queryKey` manual, nem `useQuery`/`useMutation`
   crus (ver seção de telas, abaixo).
 
@@ -574,15 +587,15 @@ mesmo caminho de qualquer dado de domínio, no padrão do convite de push
 - **Storage no `service.ts`** (`readClassDraft`/`saveClassDraft`/
   `clearClassDraft`), com `try/catch` — `localStorage` pode lançar.
 - **Edições como funções puras no `service.ts`**
-  (`addEnrolleeToDraftCourt`, `removeCourtFromDraft`,
-  `previewDraftCourt`...): recebem o rascunho e devolvem um novo. A tela
+  (`addEnrolleeToDraftTimeSlot`, `removeCourtFromDraft`,
+  `previewDraftTimeSlot`...): recebem o rascunho e devolvem um novo. A tela
   chama direto (são leitura/transformação) e entrega o resultado a **uma**
   mutation só, `useSaveClassDraft` — em vez de um hook por tipo de edição.
 - **Leitura via `useGetClassDraft`** (`staleTime: Infinity`, key
   `queryKeys.classDraft`). As mutations atualizam o cache com
   `setQueryData`, não `invalidateQueries`: o cache é a fonte da verdade
   mesmo quando o storage falhou, então não dá pra "reler".
-- A key fica **fora** de `queryKeys.classes` de propósito: invalidar as
+- A key fica **fora** de `queryKeys.timeSlots` de propósito: invalidar as
   turmas (ex. depois de postar) não deve reler o rascunho.
 
 ## `queryKeys.ts`: um enum central, não strings soltas
@@ -594,21 +607,21 @@ identificador:
 
 ```ts
 export enum DomainQueryKey {
-  Classes = "classes",
-  ClassDetail = "class",
+  TimeSlots = "timeSlots",
+  TimeSlotDetail = "timeSlot",
 }
 
 export const queryKeys = {
-  classes: {
-    all: [DomainQueryKey.Classes] as const,
-    byDate: (date: string) => [DomainQueryKey.Classes, date] as const,
-    detail: (id: number) => [DomainQueryKey.ClassDetail, id] as const,
+  timeSlots: {
+    all: [DomainQueryKey.TimeSlots] as const,
+    byDate: (date: string) => [DomainQueryKey.TimeSlots, date] as const,
+    detail: (id: number) => [DomainQueryKey.TimeSlotDetail, id] as const,
   },
 };
 ```
 
 Nenhum hook monta `["classes", date]` na mão — todos usam
-`queryKeys.classes.byDate(date)`. Ao adicionar a entidade de um novo
+`queryKeys.timeSlots.byDate(date)`. Ao adicionar a entidade de um novo
 domínio, acrescente um `enum` member + uma entrada em `queryKeys` aqui,
 nunca strings literais espalhadas pelos hooks.
 
@@ -649,7 +662,7 @@ const {
   isLoading,
   isError,
   error,
-} = useGetClassesByDate(date);
+} = useGetTimeSlotsByDate(date);
 ```
 
 ```ts
@@ -658,8 +671,8 @@ const enrollMutation = useEnrollStudent(session.id);
 ```
 
 - **Query keys** vivem em `domain/queryKeys.ts`
-  (`queryKeys.classes.byDate(date)`, `queryKeys.classes.detail(id)`,
-  `queryKeys.classes.all`) — nenhuma tela ou hook escreve o array da key à
+  (`queryKeys.timeSlots.byDate(date)`, `queryKeys.timeSlots.detail(id)`,
+  `queryKeys.timeSlots.all`) — nenhuma tela ou hook escreve o array da key à
   mão, evitando o key de uma tela não bater com o `invalidateQueries` de
   outro domínio.
 - A invalidação de cache (o que recarrega depois de uma mutation) é
@@ -720,24 +733,46 @@ carrega.
   Google em círculo (`Avatar`, com a inicial do nome se não houver foto ou
   ela não carregar) levando a `/perfil`. O link "Admin" só aparece pra
   `role === "ADMIN"`.
-- **"Estou inscrito nesta turma?"**: a lista pública só tem nomes, então
+- **"Estou inscrito neste horário?"**: a lista pública só tem nomes, então
   a `PublicPage` busca "minhas aulas" (`useGetMyEnrollments`, uma query só
   pra tela toda, habilitada só com login) e passa a inscrição de cada card
-  via `enrollmentService.findMyEnrollmentInClass`. As mutations de
+  via `enrollmentService.findMyEnrollmentInTimeSlot`. As mutations de
   inscrever/cancelar esperam essa query recarregar antes de terminar, pra o
   botão não piscar de volta.
-- **Deslogado tentando participar:** "Quero participar" abre o formulário
-  de convidado (nome + lado, pré-preenchidos com os da última vez). Depois
-  da inscrição, o `SignupInviteModal` convida a criar a conta (`/login` com
-  `state.from` = tela atual) e instalar o app. O código de cancelamento que o backend devolve fica no
-  `localStorage` (`enrollmentService`, chave `guestEnrollmentTokens`); a
+- **Deslogado tentando participar:** "Quero participar" abre primeiro o
+  `SignupInviteModal` (convite pra criar a conta). "Criar minha conta" vai
+  pro `/login` com `state.from` = `/?data=<dia>&horario=<id>` — a
+  `PublicPage` lê a data e o horário da URL, abre aquele card e rola até
+  ele. "Agora não" grava a dispensa (`authService.dismissSignupInvite`,
+  `sessionStorage`) e abre o formulário de convidado (nome + lado,
+  pré-preenchidos com os da última vez). O código do aparelho que o backend
+  devolve fica no `localStorage` (`enrollmentService`, chave
+  `guestEnrollmentTokens` — o primeiro é o do aparelho e vai junto em toda
+  inscrição sem conta, pra o backend reconhecer o mesmo convidado); a
   `PublicPage` busca as inscrições desses códigos (`useGetGuestEnrollments`,
   uma query só pra tela toda, logado ou não) e passa a de cada card via
-  `enrollmentService.findGuestEnrollmentInClass`. Código que o backend não
-  devolve mais (admin removeu, turma excluída) é esquecido na consulta.
-- **Visão do admin:** as telas do admin usam `useGetClassAdminDetailById`
-  (rota `/:id/admin`, com `userId` e comprovante — `GuestBadge` marca
-  convidado); a pública usa `useGetClassById` (só nome e lado).
+  `enrollmentService.findGuestEnrollmentInTimeSlot`. Códigos antigos que o
+  backend não devolve mais são esquecidos na consulta; o do aparelho nunca.
+- **Nível:** `me.level` aparece no perfil. Na tela pública, logado com
+  nível, o card de um horário sem turma do nível dele
+  (`aulaService.hasCourtForLevel`) mostra o aviso no lugar do botão — a
+  mesma regra que o backend confere.
+- **Turmas por nível:** a tela pública mostra as turmas de cada horário
+  (`CourtLineups`, pelo nível, com `aulaService.turmaLabelsOf` numerando
+  níveis repetidos) e quem aguarda nível. No admin, o card do horário
+  classifica quem aguarda nível com `useSetStudentLevel` (o backend coloca
+  a pessoa na turma; o hook recarrega os horários).
+- **Juntar convidado:** logado, a `PublicPage` mostra o
+  `GuestClaimBanner` se o aparelho tem convidado (`useGetDeviceGuests`);
+  "Não sou eu" grava o código do aparelho em
+  `7futevolei:guest-claim-dismissed`. Em "Alunos", `DuplicateSuggestions`
+  usa `studentService.findPossibleDuplicates` sobre a lista já carregada
+  (descartes em `7futevolei:dismissed-student-duplicates`).
+- **Visão do admin:** as telas do admin usam `useGetTimeSlotAdminDetailById`
+  (rota `/:id/admin`, com `userId`/`guestId`, nível, quadra e comprovante —
+  `GuestBadge` marca convidado, `LevelBadge` o nível); a pública usa
+  `useGetTimeSlotById` (só nome e lado). A aba "Alunos" (`/admin/alunos`)
+  lista contas e convidados (`useGetStudents`) pra classificar o nível.
 
 ## Rotas protegidas: `RequireAuth` e `RequireAdmin`
 
@@ -898,7 +933,7 @@ pelo cookie. Nada de nome/id no payload. Consequências:
   card de notificações do `/perfil`.
 - **`PushNotificationsInvite`** (local da `PublicPage`): convite
   contextual **só no card cuja inscrição acabou de dar certo** — o
-  `StudentClassSessionCard` liga um estado (`showPushInvite`) no
+  `StudentTimeSlotCard` liga um estado (`showPushInvite`) no
   `onSuccess` da inscrição e desliga ao cancelar; não aparece nos outros
   cards em que o aluno já estava inscrito.
   Só aparece com status `disabled` (ou `needs-install`, mostrando a

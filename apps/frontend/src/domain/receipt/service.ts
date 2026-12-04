@@ -1,22 +1,18 @@
 import { receiptApi } from "./api";
 import { ReceiptStatus } from "./types";
 
-function submitReceipt(
-  classSessionId: number,
-  enrollmentId: number,
-  file: File,
-) {
-  return receiptApi.submitReceipt(classSessionId, enrollmentId, file);
+function submitReceipt(timeSlotId: number, enrollmentId: number, file: File) {
+  return receiptApi.submitReceipt(timeSlotId, enrollmentId, file);
 }
 
 function reviewReceipt(
-  classSessionId: number,
+  timeSlotId: number,
   enrollmentId: number,
   status: "APPROVED" | "REJECTED",
   adminComment?: string,
 ) {
   return receiptApi.reviewReceipt(
-    classSessionId,
+    timeSlotId,
     enrollmentId,
     status,
     adminComment,

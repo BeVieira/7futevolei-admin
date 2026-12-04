@@ -99,7 +99,7 @@ export type SessionTokens = {
 // der (chave trocada ou valor corrompido).
 export type UserProfile = Pick<
   User,
-  "id" | "name" | "photoUrl" | "role" | "preferredSide"
+  "id" | "name" | "photoUrl" | "role" | "preferredSide" | "level"
 > & { email: string | null };
 
 export function toUserProfile(user: User): UserProfile {
@@ -110,6 +110,7 @@ export function toUserProfile(user: User): UserProfile {
     photoUrl: user.photoUrl,
     role: user.role,
     preferredSide: user.preferredSide,
+    level: user.level,
   };
 }
 

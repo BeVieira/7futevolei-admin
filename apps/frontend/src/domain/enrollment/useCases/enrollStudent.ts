@@ -3,9 +3,9 @@ import { enrollmentService } from "@domain/enrollment/service";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-async function enrollStudent(classId: number) {
+async function enrollStudent(timeSlotId: number) {
   try {
-    await enrollmentService.enrollMeInClass(classId);
+    await enrollmentService.enrollMeInTimeSlot(timeSlotId);
   } catch (err) {
     throw toActionError(err, "Erro ao inscrever");
   }
@@ -15,14 +15,14 @@ async function enrollStudent(classId: number) {
 // recarregar antes de a mutation terminar — é de lá que o card sabe que a
 // pessoa está inscrita, então sem esperar o botão "Quero participar"
 // piscaria de volta por um instante.
-export function useEnrollStudent(classId: number) {
+export function useEnrollStudent(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => enrollStudent(classId),
+    mutationFn: () => enrollStudent(timeSlotId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
       queryClient.invalidateQueries({
-        queryKey: queryKeys.classes.detail(classId),
+        queryKey: queryKeys.timeSlots.detail(timeSlotId),
       });
       return queryClient.invalidateQueries({
         queryKey: queryKeys.enrollments.mine,

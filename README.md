@@ -99,42 +99,52 @@ acessa o ambiente local (banco de dev incluído).
 
 ### Aluno (página pública, `/`)
 
-- Escolher a data e ver as turmas cadastradas naquele dia, agrupadas por
-  horário (cada horário é uma seção colapsável).
-- Ver, por turma: nível, vagas ocupadas/total, e o preenchimento de cada
-  lado da quadra (esquerda/direita) vaga a vaga.
-- Se inscrever informando nome e lado da quadra — entra confirmado, ou em
-  lista de espera automaticamente se aquele lado já estiver cheio.
-- Ver quem está na lista de espera de uma turma (nome + lado), num modal.
+- Escolher a data e ver os horários daquele dia (um card por horário).
+- Ver, por horário: as turmas por nível, com quem está em cada lado e
+  quantos esperam vaga em cada nível.
+- Se inscrever **no horário** — com conta, em 1 toque no lado do perfil;
+  sem conta, depois do convite pra criar a conta, informando nome e lado.
+  O sistema coloca na 1ª turma do nível da pessoa com vaga no lado dela, ou
+  na lista de espera daquele nível; sem turma do nível no horário, não
+  entra. Sem nível, a inscrição fica "aguardando nível" até o professor
+  classificar.
+- Quem se inscreveu como convidado e depois criou a conta no mesmo
+  aparelho pode juntar as inscrições (e o nível) ao perfil.
+- Ver a lista de espera de cada nível (nome + lado), num modal.
 - Entrar na lista de espera diretamente por esse modal.
-- Cancelar a própria inscrição — enquanto a lista da turma não estiver
+- Cancelar a própria inscrição — enquanto a lista do horário não estiver
   trancada (ver regra de trava abaixo).
-- Ao se inscrever numa turma já trancada, ver um aviso explícito de que
+- Ao se inscrever num horário já trancado, ver um aviso explícito de que
   não poderá mais desistir e precisa confirmar ciência antes de prosseguir.
-- Ver a badge "Lista trancada" numa turma, e a contagem de vagas/lista de
+- Ver a badge "Lista trancada" num horário, e a contagem de vagas/lista de
   espera atualizando sozinha em segundo plano (sem precisar recarregar a
   página).
 
 ### Admin (`/admin`, login em `/login`)
 
 - Login com Google (admin = e-mail em `ADMIN_EMAILS`, sem tela de cadastro
-  nem senha); sessão guardada num cookie `httpOnly`. `/admin` e `/admin/cobranca` redirecionam pra
-  `/login` sem sessão válida.
+  nem senha); sessão guardada num cookie `httpOnly`. `/admin`,
+  `/admin/alunos` e `/admin/cobranca` redirecionam pra `/login` sem sessão
+  válida.
 - Escolher a data via um calendário em modal, com um indicador visual nos
   dias que já têm turma cadastrada.
-- Criar as turmas de um dia como **rascunho**: um ou mais horários, cada
-  um com uma ou mais quadras (até 8), cada quadra com seu próprio nível.
-  O rascunho fica só no navegador do admin, que já pode inscrever alunos
-  e convidados nele; "Postar turmas" publica turmas e inscrições de uma
-  vez (ver `DOMAIN_RULES.md`).
+- Criar os horários de um dia como **rascunho**: um ou mais horários, cada
+  um com uma ou mais turmas (até 8), cada turma exclusiva de um nível. O
+  rascunho fica só no navegador do admin, que já pode inscrever alunos e
+  convidados em cada horário (com a previsão de turma/espera); "Postar
+  turmas" publica tudo de uma vez (ver `DOMAIN_RULES.md`).
+- Dar o nível de cada aluno (contas e convidados) — uma vez por pessoa —
+  na aba **Alunos** ou direto no horário, em "Aguardando nível" (a pessoa
+  entra na turma na hora); e juntar cadastros duplicados.
 - Definir um horário de trava de lista (opcional) no rascunho — vale
   para todas as turmas dele.
-- Editar uma turma já criada: nível, capacidade e horário de trava.
-  Mudar a capacidade reencaixa confirmados/lista de espera automaticamente
-  (ver `DOMAIN_RULES.md`).
-- Remover uma turma inteira.
-- Ver a lista de confirmados e de espera de cada turma, com o lado de
-  cada aluno.
+- Editar um horário já postado: em cada turma, "Editar" (nível — só com a
+  turma vazia —, vagas e a trava da lista do horário) e "Remover";
+  acrescentar turmas. Mudar as vagas reencaixa turma/lista de espera
+  automaticamente (ver `DOMAIN_RULES.md`).
+- Excluir um horário inteiro.
+- Ver cada turma, a lista de espera de cada nível e quem aguarda nível,
+  com o lado e o nível de cada aluno.
 - Remover uma inscrição manualmente — funciona mesmo com a lista trancada
   (é a exceção administrativa à trava).
 
@@ -143,11 +153,15 @@ lista, fuso horário) estão em [`DOMAIN_RULES.md`](./DOMAIN_RULES.md).
 
 ## Modelo de dados
 
-- `ClassSession`: uma turma (data, horário, nível/quadra, capacidade,
-  horário de trava opcional).
-- `Enrollment`: uma inscrição de aluno numa turma, com status `CONFIRMED` ou `WAITLISTED`.
+- `TimeSlot`: um horário (data, início/fim, horário de trava opcional) — é
+  onde o aluno se inscreve.
+- `Court`: uma turma (quadra) do horário, exclusiva de um nível, com
+  capacidade.
+- `User` / `Guest`: conta e convidado, cada um com o nível dado pelo admin.
+- `Enrollment`: uma inscrição num horário — `CONFIRMED` numa turma,
+  `WAITLISTED` na espera de um nível ou `AWAITING_LEVEL` (sem nível ainda).
 
-A lógica de vagas/lista de espera (inscrever, cancelar, promover o próximo da fila, trancar) vive em `apps/backend/src/lib/enrollment-service.ts` e `class-session-lock.ts`, usando transações `Serializable` para evitar que duas inscrições simultâneas estourem a capacidade da turma.
+A lógica de vagas/lista de espera (inscrever, cancelar, promover o próximo da fila, trancar) vive em `apps/backend/src/lib/enrollment-service.ts`, `time-slot-service.ts` e `class-session-lock.ts`, usando transações `Serializable` para evitar que duas inscrições simultâneas estourem as vagas de uma turma.
 
 ## Estrutura do backend
 
@@ -161,7 +175,7 @@ erro, transações e o fluxo de migração do Prisma estão em
 
 Em `apps/frontend/src`: `components/` (globais, usados por 2+ telas) e
 `pages/<Tela>/components/` (locais); `domain/<entidade>/` (`aula`,
-`enrollment` — cada um com `types`/`api`/`service`/`useCases`, exportado só
+`enrollment`, `student`, ... — cada um com `types`/`api`/`service`/`useCases`, exportado só
 pelo `index.ts` do domínio); `utils/` (helpers genéricos: data, formatação,
 http, erros, polling); `assets/icons/`. O padrão completo — barrels,
 camadas do domínio, hooks do React Query — está em

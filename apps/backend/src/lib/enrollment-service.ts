@@ -3,12 +3,24 @@ import { Prisma, Side } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isClassSessionLocked } from "./class-session-lock";
 import {
+  CourtAssignedRecipient,
   EnrollmentRecipient,
-  notifyClassSessionDeleted,
+  notifyCourtAssigned,
   notifyEnrollmentRemoved,
   notifyWaitlistDemotion,
   notifyWaitlistPromotion,
 } from "./enrollment-notifications";
+
+// O aluno se inscreve no **horário**, e o sistema coloca na turma do nível
+// dele: cada turma (`Court`) é exclusiva de um nível, e a vaga e a fila são
+// da turma. Regras (ver `placeInTurma`):
+// - com nível: a 1ª turma daquele nível (pela numeração) com vaga no lado
+//   dele; sem vaga, lista de espera daquele nível (FIFO por nível e lado);
+//   sem nenhuma turma do nível no horário, recusa;
+// - sem nível: "aguardando nível" — não ocupa vaga até o admin classificar
+//   a pessoa; aí entra na turma (ou na espera) como qualquer inscrição.
+// O nível usado é o da pessoa **na hora da inscrição** (`Enrollment.classLevel`):
+// mudar o nível depois só vale pras próximas inscrições.
 
 export class EnrollmentNotFoundError extends Error {
   constructor(message = "Enrollment not found") {
@@ -17,17 +29,17 @@ export class EnrollmentNotFoundError extends Error {
   }
 }
 
-export class ClassSessionLockedError extends Error {
+export class TimeSlotLockedError extends Error {
   constructor(
     message = "A lista de inscritos está trancada, não é mais possível cancelar",
   ) {
     super(message);
-    this.name = "ClassSessionLockedError";
+    this.name = "TimeSlotLockedError";
   }
 }
 
 export class AlreadyEnrolledError extends Error {
-  constructor(message = "Aluno já inscrito nesta turma") {
+  constructor(message = "Já inscrito neste horário") {
     super(message);
     this.name = "AlreadyEnrolledError";
   }
@@ -51,6 +63,21 @@ export class UserNotFoundError extends Error {
   }
 }
 
+export class GuestNotFoundError extends Error {
+  constructor(message = "Guest not found") {
+    super(message);
+    this.name = "GuestNotFoundError";
+  }
+}
+
+// O horário não tem turma do nível da pessoa.
+export class LevelNotAvailableError extends Error {
+  constructor(message = "Não há turma do seu nível neste horário") {
+    super(message);
+    this.name = "LevelNotAvailableError";
+  }
+}
+
 type EnrollmentCounters = {
   confirmedCount: number;
   waitlistCount: number;
@@ -59,7 +86,9 @@ type EnrollmentCounters = {
 
 const MAX_SERIALIZATION_RETRIES = 3;
 
-async function withSerializableRetry<T>(run: () => Promise<T>): Promise<T> {
+export async function withSerializableRetry<T>(
+  run: () => Promise<T>,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await run();
@@ -75,9 +104,19 @@ async function withSerializableRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+export function inSerializableTransaction<T>(
+  run: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return withSerializableRetry(() =>
+    prisma.$transaction(run, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    }),
+  );
+}
+
 // Destinatários de push das inscrições — convidados (`userId` nulo) ficam de
 // fora, não recebem notificação.
-function recipientsOf(
+export function recipientsOf(
   enrollments: { id: number; userId: number | null }[],
 ): EnrollmentRecipient[] {
   return enrollments.flatMap(e =>
@@ -85,157 +124,409 @@ function recipientsOf(
   );
 }
 
-function sideCapacityOf(capacity: number): number {
-  return Math.floor(capacity / 2);
+export function totalCapacityOf(courts: { capacity: number }[]): number {
+  return courts.reduce((sum, court) => sum + court.capacity, 0);
+}
+
+export function sideCapacityOfCourt(court: { capacity: number }): number {
+  return Math.floor(court.capacity / 2);
 }
 
 async function getCounters(
   tx: Prisma.TransactionClient,
-  classSessionId: number,
-  capacity: number,
+  timeSlotId: number,
 ): Promise<EnrollmentCounters> {
-  const [confirmedCount, waitlistCount] = await Promise.all([
-    tx.enrollment.count({ where: { classSessionId, status: "CONFIRMED" } }),
-    tx.enrollment.count({ where: { classSessionId, status: "WAITLISTED" } }),
+  const [courts, confirmedCount, waitlistCount] = await Promise.all([
+    tx.court.findMany({ where: { timeSlotId }, select: { capacity: true } }),
+    tx.enrollment.count({ where: { timeSlotId, status: "CONFIRMED" } }),
+    tx.enrollment.count({ where: { timeSlotId, status: "WAITLISTED" } }),
   ]);
 
-  return { confirmedCount, waitlistCount, capacity };
+  return { confirmedCount, waitlistCount, capacity: totalCapacityOf(courts) };
 }
 
-// Quem mudou de status num reencaixe, pra avisar depois do commit.
-type RebalanceOutcome = {
+// Quem mudou de status, pra avisar depois do commit.
+export type RebalanceOutcome = {
   promoted: EnrollmentRecipient[];
   demoted: EnrollmentRecipient[];
 };
 
-async function rebalanceSide(
+export type TurmaPlacement =
+  | { status: "CONFIRMED"; courtId: number; classLevel: string }
+  | { status: "WAITLISTED"; courtId: null; classLevel: string }
+  | { status: "AWAITING_LEVEL"; courtId: null; classLevel: null };
+
+// A 1ª turma do nível (pela numeração) com vaga no lado, ou `null`.
+async function findTurmaWithRoom(
   tx: Prisma.TransactionClient,
-  classSessionId: number,
+  timeSlotId: number,
+  classLevel: string,
   side: Side,
-  sideCapacity: number,
-): Promise<RebalanceOutcome> {
-  const confirmed = await tx.enrollment.findMany({
-    where: { classSessionId, side, status: "CONFIRMED" },
-    orderBy: { createdAt: "asc" },
+): Promise<number | null> {
+  const courts = await tx.court.findMany({
+    where: { timeSlotId, classLevel },
+    orderBy: { id: "asc" },
   });
-
-  if (confirmed.length > sideCapacity) {
-    const toWaitlist = confirmed.slice(sideCapacity);
-    await tx.enrollment.updateMany({
-      where: { id: { in: toWaitlist.map(e => e.id) } },
-      data: { status: "WAITLISTED" },
+  for (const court of courts) {
+    const taken = await tx.enrollment.count({
+      where: { courtId: court.id, side, status: "CONFIRMED" },
     });
-    return { promoted: [], demoted: recipientsOf(toWaitlist) };
+    if (taken < sideCapacityOfCourt(court)) return court.id;
   }
-
-  const openSlots = sideCapacity - confirmed.length;
-  if (openSlots <= 0) return { promoted: [], demoted: [] };
-
-  const toPromote = await tx.enrollment.findMany({
-    where: { classSessionId, side, status: "WAITLISTED" },
-    orderBy: { createdAt: "asc" },
-    take: openSlots,
-  });
-
-  if (toPromote.length > 0) {
-    await tx.enrollment.updateMany({
-      where: { id: { in: toPromote.map(e => e.id) } },
-      data: { status: "CONFIRMED" },
-    });
-  }
-
-  return { promoted: recipientsOf(toPromote), demoted: [] };
+  return null;
 }
 
 /**
- * Reencaixa confirmados/lista de espera de cada lado após a capacidade da
- * aula mudar: libera vaga → promove os mais antigos da espera; reduz vaga →
- * os últimos confirmados a entrar voltam para a espera.
+ * Onde entra uma inscrição nova (ou que estava aguardando nível): ver as
+ * regras no topo do arquivo. Lança `LevelNotAvailableError` se o horário
+ * não tem turma do nível.
  */
-async function rebalanceEnrollments(
+export async function placeInTurma(
   tx: Prisma.TransactionClient,
-  classSessionId: number,
-  capacity: number,
-): Promise<RebalanceOutcome> {
-  const sideCapacity = sideCapacityOf(capacity);
-  const sides = await Promise.all([
-    rebalanceSide(tx, classSessionId, "LEFT", sideCapacity),
-    rebalanceSide(tx, classSessionId, "RIGHT", sideCapacity),
-  ]);
-  return {
-    promoted: sides.flatMap(side => side.promoted),
-    demoted: sides.flatMap(side => side.demoted),
-  };
+  timeSlotId: number,
+  side: Side,
+  level: string | null,
+): Promise<TurmaPlacement> {
+  if (level === null) {
+    return { status: "AWAITING_LEVEL", courtId: null, classLevel: null };
+  }
+  const turmas = await tx.court.count({
+    where: { timeSlotId, classLevel: level },
+  });
+  if (turmas === 0) throw new LevelNotAvailableError();
+
+  const courtId = await findTurmaWithRoom(tx, timeSlotId, level, side);
+  return courtId === null
+    ? { status: "WAITLISTED", courtId: null, classLevel: level }
+    : { status: "CONFIRMED", courtId, classLevel: level };
+}
+
+/**
+ * Sobe da lista de espera de um nível, num lado, quantos couberem nas
+ * turmas daquele nível — o mais antigo primeiro, sempre na 1ª turma com
+ * vaga. Chamado sempre que abre vaga numa turma (cancelamento, remoção,
+ * turma nova, capacidade maior, turma vazia que mudou de nível).
+ */
+export async function promoteWaitlist(
+  tx: Prisma.TransactionClient,
+  timeSlotId: number,
+  classLevel: string,
+  side: Side,
+) {
+  const promoted = [];
+  const waitlist = await tx.enrollment.findMany({
+    where: { timeSlotId, classLevel, side, status: "WAITLISTED" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  for (const next of waitlist) {
+    const courtId = await findTurmaWithRoom(tx, timeSlotId, classLevel, side);
+    if (courtId === null) break;
+    await tx.enrollment.update({
+      where: { id: next.id },
+      data: { status: "CONFIRMED", courtId },
+    });
+    promoted.push(next);
+  }
+  return promoted;
+}
+
+// Os dois lados de um nível (turma nova, capacidade maior, mudança de
+// nível de turma vazia).
+export async function promoteWaitlistBothSides(
+  tx: Prisma.TransactionClient,
+  timeSlotId: number,
+  classLevel: string,
+) {
+  const left = await promoteWaitlist(tx, timeSlotId, classLevel, "LEFT");
+  const right = await promoteWaitlist(tx, timeSlotId, classLevel, "RIGHT");
+  return [...left, ...right];
+}
+
+/**
+ * Turma com menos vagas que confirmados: os **últimos a entrar** nela, no
+ * lado que estourou, voltam pra lista de espera do nível (continuam na
+ * frente de quem se inscreveu depois deles).
+ */
+export async function demoteTurmaOverflow(
+  tx: Prisma.TransactionClient,
+  court: { id: number; capacity: number },
+) {
+  const demoted = [];
+  for (const side of ["LEFT", "RIGHT"] as const) {
+    const confirmed = await tx.enrollment.findMany({
+      where: { courtId: court.id, side, status: "CONFIRMED" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    const overflow = confirmed.slice(sideCapacityOfCourt(court));
+    if (overflow.length > 0) {
+      await tx.enrollment.updateMany({
+        where: { id: { in: overflow.map(e => e.id) } },
+        data: { status: "WAITLISTED", courtId: null },
+      });
+      demoted.push(...overflow);
+    }
+  }
+  return demoted;
+}
+
+/**
+ * A pessoa acabou de ganhar um nível: as inscrições dela que estavam
+ * "aguardando nível" entram na turma do nível (ou na espera dele), na ordem
+ * em que foram feitas. Horário sem turma desse nível: continua aguardando
+ * (o admin vê no card do horário). Devolve quem foi confirmado, pra avisar
+ * depois do commit.
+ */
+export async function routeAwaitingEnrollments(
+  tx: Prisma.TransactionClient,
+  who: { userId: number } | { guestId: number },
+  level: string,
+) {
+  const awaiting = await tx.enrollment.findMany({
+    where: { ...who, status: "AWAITING_LEVEL" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    include: { timeSlot: true },
+  });
+  const confirmed: {
+    timeSlot: { date: Date; startTime: string; endTime: string };
+    recipient: CourtAssignedRecipient;
+  }[] = [];
+
+  for (const enrollment of awaiting) {
+    let placement: TurmaPlacement;
+    try {
+      placement = await placeInTurma(
+        tx,
+        enrollment.timeSlotId,
+        enrollment.side,
+        level,
+      );
+    } catch (error) {
+      if (error instanceof LevelNotAvailableError) continue;
+      throw error;
+    }
+    await tx.enrollment.update({
+      where: { id: enrollment.id },
+      data: placement,
+    });
+    if (placement.status === "CONFIRMED" && enrollment.userId !== null) {
+      confirmed.push({
+        timeSlot: enrollment.timeSlot,
+        recipient: {
+          enrollmentId: enrollment.id,
+          userId: enrollment.userId,
+          classLevel: placement.classLevel,
+        },
+      });
+    }
+  }
+  return confirmed;
+}
+
+/**
+ * Turma nova (ou que mudou de nível) num horário: quem estava "aguardando
+ * nível" ali, mas já tem nível (foi classificado quando o horário não tinha
+ * turma do nível dele), entra agora na turma ou na espera do nível.
+ */
+export async function routeAwaitingInTimeSlot(
+  tx: Prisma.TransactionClient,
+  timeSlotId: number,
+  classLevel: string,
+) {
+  const awaiting = await tx.enrollment.findMany({
+    where: {
+      timeSlotId,
+      status: "AWAITING_LEVEL",
+      OR: [{ user: { level: classLevel } }, { guest: { level: classLevel } }],
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const confirmed = [];
+  for (const enrollment of awaiting) {
+    const placement = await placeInTurma(
+      tx,
+      timeSlotId,
+      enrollment.side,
+      classLevel,
+    );
+    await tx.enrollment.update({
+      where: { id: enrollment.id },
+      data: placement,
+    });
+    if (placement.status === "CONFIRMED") confirmed.push(enrollment);
+  }
+  return confirmed;
+}
+
+// Avisa (depois do commit) quem saiu do "aguardando nível" direto pra turma.
+export function notifyRouted(
+  routed: Awaited<ReturnType<typeof routeAwaitingEnrollments>>,
+) {
+  for (const { timeSlot, recipient } of routed) {
+    void notifyCourtAssigned(timeSlot, [recipient]);
+  }
 }
 
 async function deleteAndPromoteNext(
   tx: Prisma.TransactionClient,
-  classSession: { id: number; capacity: number },
-  enrollment: { id: number; status: string; side: Side },
-): Promise<{
-  counters: EnrollmentCounters;
-  promoted: EnrollmentRecipient[];
-}> {
+  timeSlotId: number,
+  enrollment: {
+    id: number;
+    status: string;
+    side: Side;
+    classLevel: string | null;
+  },
+) {
   await tx.enrollment.delete({ where: { id: enrollment.id } });
+
   let promoted: EnrollmentRecipient[] = [];
 
-  if (enrollment.status === "CONFIRMED") {
-    const nextInLine = await tx.enrollment.findFirst({
-      where: {
-        classSessionId: classSession.id,
-        status: "WAITLISTED",
-        side: enrollment.side,
-      },
-      orderBy: { createdAt: "asc" },
-    });
-
-    if (nextInLine) {
-      await tx.enrollment.update({
-        where: { id: nextInLine.id },
-        data: { status: "CONFIRMED" },
-      });
-      promoted = recipientsOf([nextInLine]);
-    }
+  // Saiu um confirmado: abriu vaga numa turma do nível dele — sobe o
+  // próximo da espera daquele nível e lado.
+  if (enrollment.status === "CONFIRMED" && enrollment.classLevel !== null) {
+    promoted = recipientsOf(
+      await promoteWaitlist(
+        tx,
+        timeSlotId,
+        enrollment.classLevel,
+        enrollment.side,
+      ),
+    );
   }
 
-  const counters = await getCounters(
-    tx,
-    classSession.id,
-    classSession.capacity,
-  );
+  const counters = await getCounters(tx, timeSlotId);
   return { counters, promoted };
 }
 
-// Quem está sendo inscrito: um usuário logado (o próprio aluno, ou alguém
-// que o admin escolheu) ou um convidado só pelo nome (inscrito pelo admin,
-// ou se inscrevendo sozinho, sem conta). Nunca os dois — o CHECK da
-// migration também garante isso. O lado de usuário cadastrado é o
-// `preferredSide` do perfil (escolhido uma vez); só o convidado, que não tem
-// perfil, traz o lado junto. `guestCancelTokenHash` só vem na inscrição que
-// o próprio convidado fez — é o que deixa ele cancelar depois.
+// Quem está sendo inscrito:
+// - um usuário logado (o próprio aluno, ou alguém que o admin escolheu) —
+//   entra no lado do perfil;
+// - um convidado que já existe (`guestId`, escolhido pelo admin na busca) —
+//   no lado dele, ou no `side` informado (que passa a ser o lado dele);
+// - um convidado pelo nome: o admin criando um convidado novo (já pode vir
+//   com o nível), ou o próprio convidado se inscrevendo sem conta. Nesse
+//   caso `deviceTokenHash` é o código do aparelho: se já existe um convidado
+//   com ele, é a mesma pessoa (nome e lado são atualizados); senão nasce um
+//   convidado com esse código.
 export type Enrollee =
   | { userId: number }
-  | { guestName: string; side: Side; guestCancelTokenHash?: string };
+  | { guestId: number; side?: Side }
+  | {
+      guestName: string;
+      side: Side;
+      level?: string | null;
+      deviceTokenHash?: string;
+    };
 
-// Código secreto que o convidado sem conta guarda no aparelho pra cancelar a
-// própria inscrição. Só o hash vai pro banco: quem lê o banco não consegue
-// cancelar a vaga de ninguém.
-export function createGuestCancelToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString("base64url");
-  return { token, hash: hashGuestCancelToken(token) };
+type ResolvedEnrollee = {
+  who: { userId: number } | { guestId: number };
+  side: Side;
+  level: string | null;
+};
+
+async function resolveEnrollee(
+  tx: Prisma.TransactionClient,
+  timeSlotId: number,
+  enrollee: Enrollee,
+): Promise<ResolvedEnrollee> {
+  if ("userId" in enrollee) {
+    const user = await tx.user.findUnique({ where: { id: enrollee.userId } });
+    if (!user) throw new UserNotFoundError();
+    if (!user.preferredSide) throw new PreferredSideMissingError();
+
+    const existing = await tx.enrollment.findFirst({
+      where: { timeSlotId, userId: user.id },
+    });
+    if (existing) throw new AlreadyEnrolledError();
+
+    return {
+      who: { userId: user.id },
+      side: user.preferredSide,
+      level: user.level,
+    };
+  }
+
+  let guest;
+  if ("guestId" in enrollee) {
+    guest = await tx.guest.findUnique({ where: { id: enrollee.guestId } });
+    if (!guest) throw new GuestNotFoundError();
+    if (enrollee.side && enrollee.side !== guest.side) {
+      guest = await tx.guest.update({
+        where: { id: guest.id },
+        data: { side: enrollee.side },
+      });
+    }
+  } else {
+    const known = enrollee.deviceTokenHash
+      ? await tx.guest.findUnique({
+          where: { deviceTokenHash: enrollee.deviceTokenHash },
+        })
+      : null;
+    guest = known
+      ? await tx.guest.update({
+          where: { id: known.id },
+          data: { name: enrollee.guestName, side: enrollee.side },
+        })
+      : await tx.guest.create({
+          data: {
+            name: enrollee.guestName,
+            side: enrollee.side,
+            level: enrollee.level ?? null,
+            deviceTokenHash: enrollee.deviceTokenHash ?? null,
+          },
+        });
+  }
+
+  const existing = await tx.enrollment.findFirst({
+    where: { timeSlotId, guestId: guest.id },
+  });
+  if (existing) throw new AlreadyEnrolledError();
+
+  return { who: { guestId: guest.id }, side: guest.side, level: guest.level };
 }
 
-export function hashGuestCancelToken(token: string): string {
+// Código secreto que o convidado sem conta guarda no aparelho: identifica o
+// convidado na próxima inscrição e deixa ele cancelar. Só o hash vai pro
+// banco: quem lê o banco não consegue se passar por ninguém.
+export function createGuestDeviceToken(): { token: string; hash: string } {
+  const token = randomBytes(32).toString("base64url");
+  return { token, hash: hashGuestDeviceToken(token) };
+}
+
+export function hashGuestDeviceToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function enrollStudent(classSessionId: number, enrollee: Enrollee) {
+export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
   try {
-    return await enrollStudentInTransaction(classSessionId, enrollee);
+    return await inSerializableTransaction(async tx => {
+      await tx.timeSlot.findUniqueOrThrow({ where: { id: timeSlotId } });
+
+      const { who, side, level } = await resolveEnrollee(
+        tx,
+        timeSlotId,
+        enrollee,
+      );
+
+      // Na turma do nível, na espera dele, ou aguardando nível — ver
+      // `placeInTurma` (horário sem turma do nível lança 409).
+      const placement = await placeInTurma(tx, timeSlotId, side, level);
+
+      const enrollment = await tx.enrollment.create({
+        data: { timeSlotId, ...who, side, ...placement },
+        include: {
+          user: { select: { name: true } },
+          guest: { select: { name: true } },
+        },
+      });
+
+      const counters = await getCounters(tx, timeSlotId);
+
+      return { enrollment, ...counters };
+    });
   } catch (error) {
     // Clique duplo / duas abas: as duas tentativas passam pela checagem de
     // `existing` antes de qualquer uma commitar, e a segunda bate no índice
-    // único (classSessionId, userId) — é o mesmo "já inscrito", não um 500.
+    // único (horário, usuário/convidado) — é o mesmo "já inscrito", não 500.
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -246,340 +537,85 @@ export async function enrollStudent(classSessionId: number, enrollee: Enrollee) 
   }
 }
 
-function enrollStudentInTransaction(
-  classSessionId: number,
-  enrollee: Enrollee,
-) {
-  return withSerializableRetry(() =>
-    prisma.$transaction(
-      async tx => {
-        const classSession = await tx.classSession.findUniqueOrThrow({
-          where: { id: classSessionId },
-        });
-
-        let side: Side;
-        let who:
-          | { userId: number }
-          | { guestName: string; guestCancelTokenHash?: string };
-        if ("userId" in enrollee) {
-          const user = await tx.user.findUnique({
-            where: { id: enrollee.userId },
-          });
-          if (!user) {
-            throw new UserNotFoundError();
-          }
-          if (!user.preferredSide) {
-            throw new PreferredSideMissingError();
-          }
-          side = user.preferredSide;
-          who = { userId: user.id };
-
-          const existing = await tx.enrollment.findFirst({
-            where: { classSessionId, userId: enrollee.userId },
-          });
-          if (existing) {
-            throw new AlreadyEnrolledError();
-          }
-        } else {
-          side = enrollee.side;
-          who = {
-            guestName: enrollee.guestName,
-            guestCancelTokenHash: enrollee.guestCancelTokenHash,
-          };
-        }
-
-        const confirmedSideCount = await tx.enrollment.count({
-          where: { classSessionId, side, status: "CONFIRMED" },
-        });
-
-        const status =
-          confirmedSideCount < sideCapacityOf(classSession.capacity)
-            ? "CONFIRMED"
-            : "WAITLISTED";
-
-        const enrollment = await tx.enrollment.create({
-          data: { classSessionId, ...who, side, status },
-        });
-
-        const counters = await getCounters(
-          tx,
-          classSessionId,
-          classSession.capacity,
-        );
-
-        return { enrollment, ...counters };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-}
-
 // Auto-cancelamento: do aluno logado (acha a inscrição pela sessão, não por
-// nome) ou do convidado que se inscreveu sozinho (pelo hash do código que
-// ficou no aparelho dele). Convidado inscrito pelo admin não tem código —
-// só o admin remove.
+// nome) ou do convidado sem conta (pelo hash do código do aparelho).
+// Convidado criado pelo admin não tem código — só o admin remove.
 export type CancelingEnrollee =
-  | { userId: number }
-  | { guestCancelTokenHash: string };
+  { userId: number } | { guestDeviceTokenHash: string };
 
 export async function cancelEnrollment(
-  classSessionId: number,
+  timeSlotId: number,
   canceling: CancelingEnrollee,
 ) {
-  const { classSession, counters, promoted } = await withSerializableRetry(() =>
-    prisma.$transaction(
-      async tx => {
-        const classSession = await tx.classSession.findUniqueOrThrow({
-          where: { id: classSessionId },
-        });
+  const { timeSlot, counters, promoted } = await inSerializableTransaction(
+    async tx => {
+      const timeSlot = await tx.timeSlot.findUniqueOrThrow({
+        where: { id: timeSlotId },
+      });
 
-        if (isClassSessionLocked(classSession.date, classSession.lockAt)) {
-          throw new ClassSessionLockedError();
-        }
+      if (isClassSessionLocked(timeSlot.date, timeSlot.lockAt)) {
+        throw new TimeSlotLockedError();
+      }
 
-        const enrollment = await tx.enrollment.findFirst({
-          where: { classSessionId, ...canceling },
-        });
+      const enrollment = await tx.enrollment.findFirst({
+        where: {
+          timeSlotId,
+          ...("userId" in canceling
+            ? { userId: canceling.userId }
+            : { guest: { deviceTokenHash: canceling.guestDeviceTokenHash } }),
+        },
+      });
 
-        if (!enrollment) {
-          throw new EnrollmentNotFoundError();
-        }
+      if (!enrollment) {
+        throw new EnrollmentNotFoundError();
+      }
 
-        const outcome = await deleteAndPromoteNext(
-          tx,
-          classSession,
-          enrollment,
-        );
-        return { classSession, ...outcome };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
+      const outcome = await deleteAndPromoteNext(tx, timeSlotId, enrollment);
+      return { timeSlot, ...outcome };
+    },
   );
 
   // Só depois do commit (e fora do retry, pra uma tentativa abortada não
   // avisar ninguém): quem subiu da espera fica sabendo.
-  void notifyWaitlistPromotion(classSession, promoted);
+  void notifyWaitlistPromotion(timeSlot, promoted);
   return counters;
 }
 
 export async function removeEnrollmentById(
-  classSessionId: number,
+  timeSlotId: number,
   enrollmentId: number,
 ) {
-  const { classSession, removed, counters, promoted } =
-    await withSerializableRetry(() =>
-      prisma.$transaction(
-        async tx => {
-          const classSession = await tx.classSession.findUniqueOrThrow({
-            where: { id: classSessionId },
-          });
+  const { timeSlot, removed, counters, promoted } =
+    await inSerializableTransaction(async tx => {
+      const timeSlot = await tx.timeSlot.findUniqueOrThrow({
+        where: { id: timeSlotId },
+      });
 
-          const enrollment = await tx.enrollment.findFirst({
-            where: { id: enrollmentId, classSessionId },
-          });
+      const enrollment = await tx.enrollment.findFirst({
+        where: { id: enrollmentId, timeSlotId },
+      });
 
-          if (!enrollment) {
-            throw new EnrollmentNotFoundError();
-          }
+      if (!enrollment) {
+        throw new EnrollmentNotFoundError();
+      }
 
-          const outcome = await deleteAndPromoteNext(
-            tx,
-            classSession,
-            enrollment,
-          );
-          return { classSession, removed: enrollment, ...outcome };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    );
+      const outcome = await deleteAndPromoteNext(tx, timeSlotId, enrollment);
+      return { timeSlot, removed: enrollment, ...outcome };
+    });
 
   const [removedRecipient] = recipientsOf([removed]);
   if (removedRecipient) {
-    void notifyEnrollmentRemoved(classSession, removedRecipient);
+    void notifyEnrollmentRemoved(timeSlot, removedRecipient);
   }
-  void notifyWaitlistPromotion(classSession, promoted);
+  void notifyWaitlistPromotion(timeSlot, promoted);
   return counters;
 }
 
-export async function updateClassSessionWithRebalance(
-  classSessionId: number,
-  data: Prisma.ClassSessionUpdateInput,
+// Avisa quem subiu e quem desceu (depois do commit).
+export function notifyRebalance(
+  timeSlot: { date: Date; startTime: string; endTime: string },
+  outcome: RebalanceOutcome,
 ) {
-  const { classSession, promoted, demoted } = await withSerializableRetry(() =>
-    prisma.$transaction(
-      async tx => {
-        const classSession = await tx.classSession.update({
-          where: { id: classSessionId },
-          data,
-        });
-
-        const outcome = await rebalanceEnrollments(
-          tx,
-          classSession.id,
-          classSession.capacity,
-        );
-
-        return { classSession, ...outcome };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-
-  // Aumento de capacidade promove da espera; redução devolve os últimos
-  // confirmados pra espera — os dois lados são avisados. Usa a turma já
-  // atualizada, então a data/horário do texto é a nova, se o admin também
-  // mudou o horário.
-  void notifyWaitlistPromotion(classSession, promoted);
-  void notifyWaitlistDemotion(classSession, demoted);
-  return classSession;
-}
-
-// Exclui a turma (cascade nas inscrições) e avisa quem estava inscrito —
-// confirmado ou na espera. Os `userId` são lidos na mesma transação do
-// delete, antes dele, pra não perder quem se inscreveu no meio do caminho.
-export async function deleteClassSessionAndNotify(classSessionId: number) {
-  const { classSession, recipients } = await withSerializableRetry(() =>
-    prisma.$transaction(
-      async tx => {
-        const classSession = await tx.classSession.findUniqueOrThrow({
-          where: { id: classSessionId },
-          include: { enrollments: { select: { id: true, userId: true } } },
-        });
-
-        await tx.classSession.delete({ where: { id: classSessionId } });
-
-        return {
-          classSession,
-          recipients: recipientsOf(classSession.enrollments),
-        };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
-
-  void notifyClassSessionDeleted(classSession, recipients);
-}
-
-// Uma turma nova vinda do rascunho do admin, com as inscrições já na ordem
-// em que entram. `AdminEnrollee` é o mesmo "quem" da inscrição pelo admin
-// (usuário cadastrado ou convidado só pelo nome, nunca com código de
-// cancelamento).
-export type AdminEnrollee = { userId: number } | { guestName: string; side: Side };
-
-export type NewClassSessionWithEnrollees = {
-  date: Date;
-  startTime: string;
-  endTime: string;
-  classLevel: string;
-  capacity: number;
-  lockAt: string | null;
-  enrollees: AdminEnrollee[];
-};
-
-/**
- * Posta o rascunho do admin: cria todas as turmas e as inscrições prévias
- * numa transação só — ou entra tudo, ou nada (um aluno sem lado no perfil
- * derruba o lote inteiro, sem deixar turma pela metade visível pros
- * alunos). Dentro de cada turma, as inscrições seguem a mesma regra da
- * inscrição avulsa: confirmado até encher o lado, depois lista de espera, e
- * o lado de usuário cadastrado é o `preferredSide` atual do perfil (não o
- * que estava no rascunho). O `createdAt` é escalonado de 1 ms em 1 ms pra
- * fila FIFO da espera respeitar a ordem do rascunho — sem isso todas as
- * linhas teriam o mesmo instante e a ordem de promoção ficaria indefinida.
- */
-export async function createClassSessionsWithEnrollees(
-  sessions: NewClassSessionWithEnrollees[],
-) {
-  return withSerializableRetry(() =>
-    prisma.$transaction(
-      async tx => {
-        const userIds = [
-          ...new Set(
-            sessions.flatMap(s =>
-              s.enrollees.flatMap(e => ("userId" in e ? [e.userId] : [])),
-            ),
-          ),
-        ];
-        const users = await tx.user.findMany({
-          where: { id: { in: userIds } },
-          select: { id: true, name: true, preferredSide: true },
-        });
-        const usersById = new Map(users.map(u => [u.id, u]));
-
-        for (const userId of userIds) {
-          const user = usersById.get(userId);
-          if (!user) {
-            throw new UserNotFoundError();
-          }
-          if (!user.preferredSide) {
-            throw new PreferredSideMissingError(
-              `${user.name} ainda não escolheu o lado no perfil`,
-            );
-          }
-        }
-
-        for (const session of sessions) {
-          const seen = new Set<number>();
-          for (const enrollee of session.enrollees) {
-            if (!("userId" in enrollee)) continue;
-            if (seen.has(enrollee.userId)) {
-              throw new AlreadyEnrolledError(
-                `${usersById.get(enrollee.userId)!.name} está duas vezes na mesma turma`,
-              );
-            }
-            seen.add(enrollee.userId);
-          }
-        }
-
-        const baseTime = Date.now();
-        let sequence = 0;
-        const created = [];
-
-        for (const { enrollees, ...data } of sessions) {
-          const classSession = await tx.classSession.create({ data });
-          const sideCapacity = sideCapacityOf(classSession.capacity);
-          const confirmedBySide: Record<Side, number> = { LEFT: 0, RIGHT: 0 };
-
-          const rows = enrollees.map(enrollee => {
-            const side =
-              "userId" in enrollee
-                ? usersById.get(enrollee.userId)!.preferredSide!
-                : enrollee.side;
-            const status =
-              confirmedBySide[side] < sideCapacity ? "CONFIRMED" : "WAITLISTED";
-            if (status === "CONFIRMED") confirmedBySide[side]++;
-
-            return {
-              classSessionId: classSession.id,
-              ...("userId" in enrollee
-                ? { userId: enrollee.userId }
-                : { guestName: enrollee.guestName }),
-              side,
-              status,
-              createdAt: new Date(baseTime + sequence++),
-            } as const;
-          });
-
-          if (rows.length > 0) {
-            await tx.enrollment.createMany({ data: rows });
-          }
-
-          created.push(
-            await tx.classSession.findUniqueOrThrow({
-              where: { id: classSession.id },
-              include: {
-                enrollments: {
-                  include: { user: { select: { name: true } } },
-                  orderBy: { createdAt: "asc" },
-                },
-              },
-            }),
-          );
-        }
-
-        return created;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    ),
-  );
+  void notifyWaitlistPromotion(timeSlot, outcome.promoted);
+  void notifyWaitlistDemotion(timeSlot, outcome.demoted);
 }

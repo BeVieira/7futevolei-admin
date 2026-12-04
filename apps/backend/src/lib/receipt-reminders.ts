@@ -59,18 +59,18 @@ export async function sendReceiptReminders(
       userId: { not: null },
       receipt: { is: null },
       receiptReminderSentAt: null,
-      classSession: {
+      timeSlot: {
         date: {
           gte: new Date(windowStart.getTime() - 2 * MS_PER_DAY),
           lte: now,
         },
       },
     },
-    include: { classSession: true },
+    include: { timeSlot: true },
   });
 
   const due = candidates.filter(enrollment => {
-    const end = computeClassSessionEnd(enrollment.classSession);
+    const end = computeClassSessionEnd(enrollment.timeSlot);
     return end > windowStart && end <= now;
   });
 
@@ -95,7 +95,7 @@ export async function sendReceiptReminders(
     let delivered: { sent: number; failed: number } | null = null;
     try {
       delivered = await sendPushNotification(
-        receiptReminderPayload(enrollment.classSession),
+        receiptReminderPayload(enrollment.timeSlot),
         { userId: enrollment.userId },
         receiptReminderDelivery(enrollment.id),
       );

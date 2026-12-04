@@ -19,8 +19,10 @@ export function useUpdateMyName() {
       queryClient.setQueryData(queryKeys.auth.me, me);
       // As listas mostram o nome atual do usuário (join no backend), então
       // tudo que exibe inscritos precisa recarregar.
-      queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.classes.allDetails });
+      queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.timeSlots.allDetails,
+      });
     },
   });
 }

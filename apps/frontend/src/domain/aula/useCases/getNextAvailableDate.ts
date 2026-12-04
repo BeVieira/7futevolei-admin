@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { aulaService, queryKeys } from "@domain";
+import { aulaService } from "@domain/aula/service";
+import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
 async function getNextAvailableDate() {
@@ -12,7 +13,7 @@ async function getNextAvailableDate() {
 
 export function useGetNextAvailableDate() {
   return useQuery({
-    queryKey: queryKeys.classes.nextAvailableDate,
+    queryKey: queryKeys.timeSlots.nextAvailableDate,
     queryFn: () => getNextAvailableDate(),
   });
 }

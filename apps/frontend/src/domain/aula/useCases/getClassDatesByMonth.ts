@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { aulaService, queryKeys } from "@domain";
+import { aulaService } from "@domain/aula/service";
+import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
 async function getClassDatesByMonth(month: string) {
@@ -12,7 +13,7 @@ async function getClassDatesByMonth(month: string) {
 
 export function useGetClassDatesByMonth(month: string) {
   return useQuery({
-    queryKey: queryKeys.classes.byMonth(month),
+    queryKey: queryKeys.timeSlots.byMonth(month),
     queryFn: () => getClassDatesByMonth(month),
   });
 }

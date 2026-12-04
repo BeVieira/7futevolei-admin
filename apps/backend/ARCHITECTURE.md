@@ -11,17 +11,25 @@ o produto, não sobre a organização do código.
 ```
 src/
   routes/          # Express Router + doc OpenAPI, um arquivo por recurso
-    class-session.routes.ts
-    user.routes.ts            # busca de usuários (admin) e edição do próprio perfil
+    time-slot.routes.ts       # horários (timeSlotRouter) e quadras (courtRouter, /api/courts)
+    student.routes.ts         # alunos do admin: lista contas + convidados, nível, juntar duplicado
+    guest.routes.ts           # convidados do próprio aparelho: consultar e juntar à conta logada
+    user.routes.ts            # edição do próprio perfil
     job.routes.ts             # jobs chamados pelo cron externo (lembrete de comprovante)
   controllers/     # um handler por endpoint: valida, chama lib/, serializa a resposta
-    class-session.controller.ts
+    time-slot.controller.ts
+    student.controller.ts
+    guest.controller.ts
   schemas/         # validação de payload com Zod
-    class-session.schema.ts
+    time-slot.schema.ts
+    student.schema.ts
+    guest.schema.ts
   lib/             # regra de negócio + utilitários compartilhados
-    enrollment-service.ts     # inscrever/cancelar/remover/rebalancear
-    class-session-lock.ts     # cálculo de trava de lista
-    class-levels.ts           # enum de nível de aula + ordenação
+    enrollment-service.ts     # inscrever/cancelar/remover; turma por nível, espera por nível, aguardando nível
+    time-slot-service.ts      # postar rascunho, editar/excluir horário, acrescentar/editar/remover quadra
+    guest-merge-service.ts    # juntar convidado numa conta/outro convidado (aparelho e duplicados)
+    class-session-lock.ts     # cálculo de trava de lista e fim da aula (data + horário)
+    class-levels.ts           # os três níveis e a ordem deles
     prisma.ts                 # instância única do PrismaClient
     asyncHandler.ts           # adapta handler async pro Express
     swagger.ts                # schemas OpenAPI compartilhados
@@ -47,8 +55,8 @@ routes (Express) → controller (valida com schema, chama lib) → lib (Prisma) 
 
 Ao adicionar um recurso novo, replique o padrão: schema Zod → controller com
 as funções do CRUD → arquivo de rotas (com comentários `@openapi`) → monte o
-router em `src/index.ts`. Schemas OpenAPI reutilizáveis (`ClassSession`,
-`Enrollment`, ...) ficam centralizados em `lib/swagger.ts`, não duplicados
+router em `src/index.ts`. Schemas OpenAPI reutilizáveis (`TimeSlotSummary`,
+`Court`, `AdminEnrollment`, ...) ficam centralizados em `lib/swagger.ts`, não duplicados
 em cada rota.
 
 ## `asyncHandler`: por que todo handler passa por ele
@@ -66,7 +74,7 @@ export function asyncHandler(handler: AsyncRouteHandler) {
 }
 ```
 
-Todo `classSessionRouter.get/post/patch/delete` embrulha o controller com
+Todo `timeSlotRouter.get/post/patch/delete` (e dos demais routers) embrulha o controller com
 `asyncHandler(...)` — nunca registre um handler async sem ele.
 
 ## Ordem das rotas: estáticas antes de `:id`
@@ -74,8 +82,8 @@ Todo `classSessionRouter.get/post/patch/delete` embrulha o controller com
 `GET /dates` precisa estar registrada **antes** de `GET /:id`. Rotas
 Express são tentadas na ordem de registro, e `:id` casa com qualquer
 segmento — incluindo o literal `"dates"`. Se a ordem fosse invertida,
-`GET /api/class-sessions/dates` cairia no handler de `getClassSessionById`
-em vez de `listClassDatesByMonth`. Essa regra vale para qualquer rota
+`GET /api/time-slots/dates` cairia no handler de `getTimeSlotById` em vez
+de `listTimeSlotDatesByMonth`. Essa regra vale para qualquer rota
 estática nova que comece com o mesmo prefixo de uma rota `:param`.
 
 ## Autenticação: `requireAuth`/`requireAdmin` por rota, não por router inteiro
@@ -206,19 +214,22 @@ só lê o IP real do `X-Forwarded-For` se souber quantos saltos confiar:
 (limite global); pra mais = cliente forja o IP no header. Como conferir em
 produção está no `DEPLOY.md`.
 
-### Busca de usuários: SQL cru com escape de LIKE
+### Busca de alunos: SQL cru com escape de LIKE
 
-`GET /api/users` usa `$queryRaw` com `ILIKE ... ESCAPE '!'` e escapa `%`,
-`_` e `!` do termo antes (`escapeLikePattern`), em vez do `contains` do
-Prisma — assim o que o admin digita é buscado literalmente sem depender de
-como o Prisma trata curingas no termo.
+`GET /api/students` junta contas (`User`) e convidados (`Guest`) num
+`UNION ALL` com `$queryRaw`, `ILIKE ... ESCAPE '!'` e o termo escapado
+(`escapeLikePattern`: `%`, `_` e `!`), em vez do `contains` do Prisma —
+assim o que o admin digita é buscado literalmente. Cada linha traz `kind`
+(`user`/`guest`), o nível e a data do último horário em que a pessoa se
+inscreveu. Sem `search`, devolve até 500 (a tela "Alunos" filtra no
+aparelho); com `search`, até 30 (a busca de inscrever).
 
-### Visão pública × visão do admin no detalhe da turma
+### Visão pública × visão do admin no detalhe do horário
 
-`GET /api/class-sessions/:id` é público e devolve só nome e lado de cada
-inscrição. O admin usa `GET /api/class-sessions/:id/admin`
-(`requireAdmin`), que acrescenta `userId` (null = convidado) e o
-comprovante. Foi uma rota própria, e não a rota pública lendo a sessão de
+`GET /api/time-slots/:id` é público e devolve só nome e lado de cada
+inscrição. O admin usa `GET /api/time-slots/:id/admin` (`requireAdmin`),
+que acrescenta `userId`/`guestId` (os dois null = convidado legado), o
+nível, a quadra montada (`courtId`) e o comprovante. Foi uma rota própria, e não a rota pública lendo a sessão de
 forma opcional, porque o cookie do access token expira junto com o token
 (5 min): depois disso o navegador simplesmente não manda cookie nenhum, a
 leitura opcional enxergaria um anônimo e devolveria a visão pública **sem
@@ -226,20 +237,20 @@ erro** — e o front só renova a sessão quando recebe 401. Com
 `requireAdmin`, a falta de cookie vira 401, o front renova e repete.
 
 Rotas públicas, de aluno e de admin convivem no **mesmo** `Router`
-(`classSessionRouter`), então o middleware entra como argumento extra
+(`timeSlotRouter`), então o middleware entra como argumento extra
 **por rota**, não como `router.use(...)` no arquivo inteiro — mesmo
 padrão já usado por `uploadReceiptFile`. Quando os dois aparecem juntos,
 o de auth vem primeiro (não faz sentido receber o arquivo de quem nem
 está logado):
 
 ```ts
-classSessionRouter.delete(
+timeSlotRouter.delete(
   "/:id",
   requireAdmin,
-  asyncHandler(deleteClassSession),
+  asyncHandler(deleteTimeSlotHandler),
 );
 
-classSessionRouter.post(
+timeSlotRouter.post(
   "/:id/enrollments/:enrollmentId/receipt",
   requireAuth,
   uploadReceiptFile,
@@ -247,10 +258,10 @@ classSessionRouter.post(
 );
 ```
 
-`userRouter` (`/api/users`) segue o mesmo padrão: `GET /` (busca por nome
-ou e-mail, até 20, pra o admin escolher quem inscrever) com
-`requireAdmin`, `PATCH /me` (o próprio usuário troca o nome exibido) com
-`requireAuth`.
+`studentRouter` (`/api/students`, tudo `requireAdmin`: lista/busca e
+`PUT /users/:id/level`/`PUT /guests/:id/level`) e `userRouter`
+(`/api/users`: `PATCH /me` — o próprio usuário troca o nome/lado — com
+`requireAuth`) seguem o mesmo padrão.
 
 Os middlewares são `async` (conferem `isSessionActive` no banco), mas
 tratam os próprios erros com `try/catch` internamente — por isso não
@@ -269,7 +280,7 @@ erro exportada de `lib/`, não uma string solta:
 ```ts
 // lib/enrollment-service.ts
 export class EnrollmentNotFoundError extends Error { ... }
-export class ClassSessionLockedError extends Error { ... }
+export class TimeSlotLockedError extends Error { ... }
 ```
 
 O controller decide o HTTP status certo checando o tipo, nunca a mensagem:
@@ -280,17 +291,22 @@ O controller decide o HTTP status certo checando o tipo, nunca a mensagem:
     res.status(404).json({ error: error.message });
     return;
   }
-  if (error instanceof ClassSessionLockedError) {
+  if (error instanceof TimeSlotLockedError) {
     res.status(409).json({ error: error.message });
     return;
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-    res.status(404).json({ error: "Class session not found" });
+    res.status(404).json({ error: "Not found" });
     return;
   }
   throw error; // deixa o error handler global (src/index.ts) responder 500
 }
 ```
+
+O `time-slot.controller.ts` concentra esse mapeamento num helper só,
+`respondWithKnownError(res, error)` (409 pras regras de negócio, 404 pros
+"não encontrado"), porque quase todo handler dele pode receber os mesmos
+erros. Uma regra nova desse controller entra lá.
 
 Ao adicionar uma regra nova que deve rejeitar com um status específico:
 crie a classe de erro perto de onde a regra é decidida (`lib/`), lance-a
@@ -299,10 +315,12 @@ função — nunca decida o status dentro do `lib/` (que não conhece HTTP).
 
 ## Transações: `Serializable` + retry, não "confiar que não vai colidir"
 
-`enrollment-service.ts` só mexe em `Enrollment`/`ClassSession` dentro de
-`prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })`.
-Motivo: duas pessoas podem se inscrever no mesmo instante na última vaga de
-um lado da quadra — sem isolamento serializável, ambas leriam "ainda tem
+`enrollment-service.ts` e `time-slot-service.ts` só mexem em
+`Enrollment`/`Court`/`TimeSlot` dentro de
+`prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })`
+(o atalho é `inSerializableTransaction(tx => ...)`, que já embrulha no
+retry). Motivo: duas pessoas podem se inscrever no mesmo instante na última
+vaga de um lado do horário — sem isolamento serializável, ambas leriam "ainda tem
 vaga" antes de qualquer uma commitar, e as duas seriam confirmadas,
 estourando a capacidade.
 
@@ -326,29 +344,86 @@ async function withSerializableRetry<T>(run: () => Promise<T>): Promise<T> {
 }
 ```
 
-Toda função de `enrollment-service.ts` que muda estado (`enrollStudent`,
-`cancelEnrollment`, `removeEnrollmentById`, `updateClassSessionWithRebalance`,
-`deleteClassSessionAndNotify`, `createClassSessionsWithEnrollees`) segue esse mesmo formato:
-`withSerializableRetry(() => prisma.$transaction(async (tx) => { ... }, { isolationLevel: Serializable }))`.
+Toda função que muda estado (`enrollInTimeSlot`, `cancelEnrollment`,
+`removeEnrollmentById` em `enrollment-service.ts`; `createTimeSlotsWithEnrollees`,
+`deleteTimeSlotAndNotify`, `addCourtToTimeSlot`, `updateCourt`, `deleteCourt` em
+`time-slot-service.ts`) segue esse mesmo formato, via `inSerializableTransaction`.
+Tudo que muda as vagas de uma turma (turma nova/removida, capacidade,
+nível de turma vazia) reprocessa a espera daquele nível na mesma
+transação (ver "Turma por nível", abaixo).
 Uma função nova que lê-then-escreve com uma invariante a proteger (capacidade,
 unicidade, etc.) deve seguir o mesmo padrão, não um `prisma.enrollment.create`
 solto fora de transação.
 
-O retry não cobre violação de índice único (`P2002`): duas inscrições do
-mesmo usuário na mesma turma ao mesmo tempo (clique duplo, duas abas)
+O retry não cobre violação de índice único (`P2002`): duas inscrições da
+mesma pessoa no mesmo horário ao mesmo tempo (clique duplo, duas abas)
 passam as duas pela checagem de "já inscrito" e a segunda bate no
-`@@unique([classSessionId, userId])`. `enrollStudent` traduz esse `P2002`
-pro mesmo `AlreadyEnrolledError` (409) da checagem explícita, em vez de
-deixar virar 500.
+`@@unique([timeSlotId, userId])` (ou `[timeSlotId, guestId]`).
+`enrollInTimeSlot` traduz esse `P2002` pro mesmo `AlreadyEnrolledError`
+(409) da checagem explícita, em vez de deixar virar 500.
 
-### Postar o rascunho: turmas + inscrições numa transação
+### Convidado: o código do aparelho identifica a pessoa
 
-`POST /class-sessions/bulk` recebe o rascunho do admin (`courts` por
-horário, cada turma com seus `enrollees`) e chama
-`createClassSessionsWithEnrollees`: valida todos os usuários antes de
-escrever (existe, tem `preferredSide`, não aparece duas vezes na mesma
-turma) e cria turmas e inscrições na mesma transação — um erro desfaz o
-lote inteiro, então nunca fica turma publicada pela metade. O status
+`Guest.deviceTokenHash` é o sha256 de um segredo que só o navegador do
+convidado tem (`createGuestDeviceToken`). A auto-inscrição manda o código
+(`deviceToken`), o controller faz o hash e `enrollInTimeSlot` acha o
+`Guest` por ele — atualizando nome e lado — ou cria um novo com esse hash,
+na mesma transação da inscrição (se a inscrição falhar, o convidado novo
+também não fica). Cancelar e consultar as inscrições do aparelho usam o
+mesmo código. A migration que criou `Guest` copiou o antigo
+`Enrollment.guestCancelTokenHash` (mesmo esquema de hash) pra
+`deviceTokenHash`, então códigos guardados antes continuam valendo.
+
+### Turma por nível: `placeInTurma` + `promoteWaitlist`
+
+Cada turma (`Court`) é exclusiva de um nível; a inscrição guarda o nível em
+que entrou (`Enrollment.classLevel`). Em `enrollment-service.ts`:
+
+- `placeInTurma(tx, timeSlotId, side, level)` decide onde entra uma
+  inscrição: sem nível → `AWAITING_LEVEL`; com nível → a 1ª turma do nível
+  (`orderBy id`) com vaga no lado, senão `WAITLISTED` com `classLevel`;
+  sem turma do nível → `LevelNotAvailableError` (409). Usado na inscrição
+  e ao classificar quem aguardava.
+- `promoteWaitlist(tx, timeSlotId, classLevel, side)` sobe a espera de um
+  nível/lado, o mais antigo primeiro, enquanto houver vaga nas turmas do
+  nível. Chamado sempre que abre vaga: `deleteAndPromoteNext`
+  (cancelamento/remoção), turma nova, capacidade maior, nível de turma
+  vazia, turma removida. Mudar o nível de uma turma com confirmados
+  responde `CourtNotEmptyError` (409).
+- `demoteTurmaOverflow` (capacidade menor): os últimos a entrar na turma
+  voltam pra espera do nível.
+- `routeAwaitingEnrollments(tx, who, level)`: ao dar nível a alguém
+  (`PUT /students/.../level`, juntar convidado), as inscrições dele que
+  aguardavam nível passam por `placeInTurma`. `routeAwaitingInTimeSlot`
+  faz o mesmo pros já classificados de um horário quando ganha uma turma
+  do nível deles.
+
+Postar o rascunho (`createTimeSlotsWithEnrollees`) aplica a mesma regra em
+memória, na ordem do rascunho. O front repete a regra (`aulaService.
+placeInTurma`, pra prévia do rascunho e a dica de "lista de espera") —
+mudou aqui, muda lá.
+
+### Juntar convidado: uma função, dois caminhos
+
+`guest-merge-service.ts` → `mergeGuestInto(tx, guestId, target)`: passa as
+inscrições do convidado pro destino (conta ou outro convidado), menos as de
+horários em que o destino já está (`@@unique([timeSlotId, userId|guestId])`
+— essas ficam no convidado e voltam como `conflicts`); completa nível/lado
+do destino só se estiverem vazios; apaga o convidado se não sobrou
+inscrição (e, entre convidados, passa o `deviceTokenHash` pro destino que
+não tem — depois do delete, porque o hash é único). Usada por
+`POST /api/guests/claim` (usuário logado, pelos códigos do aparelho) e
+`POST /api/students/merge` (admin, duplicados).
+
+### Postar o rascunho: horários + quadras + inscrições numa transação
+
+`POST /time-slots/bulk` recebe o rascunho do admin (por horário: `courts`
+com o nível de cada quadra e `enrollees` na ordem da fila) e chama
+`createTimeSlotsWithEnrollees`: recusa horário que já existe no dia, valida
+todas as contas e convidados antes de escrever (existe, conta tem
+`preferredSide`, ninguém duas vezes no mesmo horário) e cria horários,
+quadras, convidados novos e inscrições na mesma transação — um erro desfaz
+o lote inteiro, então nunca fica horário publicado pela metade. O status
 (confirmado/espera) é calculado em memória, na ordem do rascunho, e o
 `createdAt` de cada inscrição é escalonado em 1 ms: sem isso todas teriam
 o mesmo instante e a fila FIFO da espera (que ordena por `createdAt`)
@@ -356,8 +431,8 @@ ficaria indefinida.
 
 ## Notificação: depois do commit, fora do retry, sem `await`
 
-Promoção da lista de espera, rebaixamento pra espera (redução de
-capacidade), remoção pelo admin e exclusão de turma avisam
+Promoção da lista de espera, rebaixamento pra espera (menos vagas no
+horário), remoção pelo admin e exclusão de horário avisam
 o aluno por push (`lib/enrollment-notifications.ts`). O aviso **nunca**
 sai de dentro do `prisma.$transaction`:
 
@@ -369,15 +444,15 @@ sai de dentro do `prisma.$transaction`:
 
 Por isso a transação só **devolve quem foi afetado** (`promoted` — pares
 `{ enrollmentId, userId }`, `demoted` no reencaixe de capacidade,
-a inscrição removida, os `userId` da turma excluída — lidos antes do
+a inscrição removida, os `userId` do horário excluído — lidos antes do
 `delete`) e a função exportada dispara o aviso depois que o
 `withSerializableRetry` retorna:
 
 ```ts
-const { classSession, counters, promoted } =
-  await withSerializableRetry(() => prisma.$transaction(async tx => { ... }));
+const { timeSlot, counters, promoted } =
+  await inSerializableTransaction(async tx => { ... });
 
-void notifyWaitlistPromotion(classSession, promoted);
+void notifyWaitlistPromotion(timeSlot, promoted);
 return counters;
 ```
 
@@ -402,13 +477,32 @@ terminou não gera aviso. Um caminho novo que mude status de inscrição
 4. Reinicie o container (`docker compose restart backend`) se o `tsx watch`
    não pegar o client novo sozinho.
 
+### Migração `20261117120000_time_slots_levels_guests`
+
+Converte dados, não só esquema: cada `ClassSession` vira uma `Court` com o
+mesmo id dentro de um `TimeSlot` (um por dia/início), cada inscrição passa
+pro horário com `courtId` = a turma antiga, e cada convidado que se
+inscreveu sozinho vira um `Guest`. Duas coisas a saber antes de rodar em
+produção:
+
+- **Aborta** (sem mexer em nada) se a mesma conta estiver inscrita em duas
+  turmas do mesmo dia/início — agora é uma inscrição por horário, e a
+  migration não escolhe sozinha qual apagar. Remova a duplicada e rode de
+  novo.
+- **Mantém confirmado × espera** como estava em cada turma antiga (a
+  fila continua por turma); quem estava na espera só sai da quadra.
+- Cada inscrição ganha `classLevel` = o nível da turma antiga (a espera
+  passa a ser por nível); `Court.classLevel` é obrigatório (as turmas
+  antigas sempre tiveram nível) e o enum `EnrollmentStatus` ganha
+  `AWAITING_LEVEL`.
+
 ## Documentação OpenAPI
 
 Cada rota tem um bloco `/** @openapi ... */` acima do registro
-(`classSessionRouter.get(...)`), no formato JSDoc-OpenAPI processado por
+(`timeSlotRouter.get(...)`), no formato JSDoc-OpenAPI processado por
 `swagger-jsdoc` (configurado em `lib/swagger.ts`, que também centraliza os
-`components.schemas` reaproveitados entre rotas — `ClassSession`,
-`Enrollment`, `BulkCreateInput`, etc.). Doc disponível em `/docs` (Swagger
+`components.schemas` reaproveitados entre rotas — `TimeSlotSummary`,
+`Court`, `AdminEnrollment`, `BulkCreateInput`, `Student`, etc.). Doc disponível em `/docs` (Swagger
 UI) com o servidor rodando. Toda rota nova precisa do bloco correspondente
 — é a única documentação de contrato de API que existe no projeto.
 
@@ -436,7 +530,7 @@ avisos de inscrição usam `topic` = `enrollment-<id>` (o serviço de push
 substitui uma mensagem pendente da mesma inscrição pela mais nova), TTL até
 o fim da aula e `urgency: "high"`; o lembrete de comprovante, TTL de 24h.
 
-O aviso de turmas abertas (`POST /api/class-sessions/opening-notification`,
+O aviso de turmas abertas (`POST /api/time-slots/opening-notification`,
 admin) é o único envio pra **todos** os aparelhos (`where` vazio) e o único
 com `await` no request — é uma ação explícita do admin, que espera ver
 quantos aparelhos receberam. Cada disparo grava um

@@ -82,11 +82,11 @@ export async function notifyClassesOpened(
 ): Promise<ClassOpeningNotification> {
   if (!isPushConfigured()) throw new PushNotConfiguredError();
 
-  const classSessions = await prisma.classSession.findMany({
+  const timeSlots = await prisma.timeSlot.findMany({
     where: { date: classDate },
     select: { date: true, startTime: true, endTime: true },
   });
-  if (!classSessions.some(session => !hasClassSessionEnded(session))) {
+  if (!timeSlots.some(slot => !hasClassSessionEnded(slot))) {
     throw new NoUpcomingClassSessionsError();
   }
 

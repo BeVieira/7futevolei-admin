@@ -1,42 +1,43 @@
-import { useMemo, useState } from "react";
-import { StudentClassSessionCard } from "./components/StudentClassSessionCard";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { GuestClaimBanner } from "./components/GuestClaimBanner";
+import { StudentTimeSlotCard } from "./components/StudentTimeSlotCard";
+import { CalendarModal, DatePickerButton } from "@components";
 import {
-  CalendarModal,
-  CollapsibleSectionHeader,
-  DatePickerButton,
-} from "@components";
-import {
-  aulaService,
   enrollmentService,
-  useGetClassesByDate,
   useGetGuestEnrollments,
   useGetMe,
   useGetMyEnrollments,
   useGetNextAvailableDate,
+  useGetTimeSlotsByDate,
 } from "@domain";
 import { pluralize } from "@utils";
 
+const DATE_PARAM = "data";
+// Horário pra abrir e rolar até ele — é pra onde o login (ou o perfil)
+// devolve quem tocou em "Quero participar" sem estar pronto pra se inscrever.
+const TIME_SLOT_PARAM = "horario";
+
 export function PublicPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: nextAvailableDate } = useGetNextAvailableDate();
-  const [manualDate, setManualDate] = useState<string | null>(null);
-  const [collapsedSlots, setCollapsedSlots] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  // Enquanto a próxima data com aulas ainda não chegou, não escolhemos "hoje"
-  // como padrão — senão o usuário vê a tela vazia de "hoje" piscar antes de
-  // corrigir pra data certa.
-  const date = manualDate ?? nextAvailableDate ?? "";
+  // A data escolhida fica na URL (sobrevive à ida e volta do login).
+  // Enquanto a próxima data com aulas ainda não chegou, não escolhemos
+  // "hoje" como padrão — senão o usuário vê a tela vazia de "hoje" piscar
+  // antes de corrigir pra data certa.
+  const date = searchParams.get(DATE_PARAM) ?? nextAvailableDate ?? "";
+  const focusedTimeSlotId = Number(searchParams.get(TIME_SLOT_PARAM)) || null;
 
   const {
-    data: sessions = [],
-    isLoading: isLoadingSessions,
+    data: timeSlots = [],
+    isLoading: isLoadingTimeSlots,
     isError,
     error,
-  } = useGetClassesByDate(date, { enabled: Boolean(date) });
+  } = useGetTimeSlotsByDate(date, { enabled: Boolean(date) });
 
-  const isLoading = isLoadingSessions || !date;
+  const isLoading = isLoadingTimeSlots || !date;
 
   // A lista pública só tem nomes; é por "minhas aulas" (uma query só pra
   // tela toda, não uma por card) que cada card sabe se o usuário logado
@@ -49,22 +50,10 @@ export function PublicPage() {
   // inscreveu sem conta e depois logou continua vendo e cancelando a vaga).
   const { data: guestEnrollments = [] } = useGetGuestEnrollments();
 
-  const groups = useMemo(
-    () => aulaService.groupClassesByTimeSlot(sessions),
-    [sessions],
+  const courtsCount = timeSlots.reduce(
+    (sum, slot) => sum + slot.courts.length,
+    0,
   );
-
-  function toggleSlot(slotKey: string) {
-    setCollapsedSlots(prev => {
-      const next = new Set(prev);
-      if (next.has(slotKey)) {
-        next.delete(slotKey);
-      } else {
-        next.add(slotKey);
-      }
-      return next;
-    });
-  }
 
   return (
     <div className="flex flex-col gap-8">
@@ -74,19 +63,21 @@ export function PublicPage() {
             Aulas
           </h1>
           <p className="num text-sm text-muted">
-            {!isLoading && sessions.length > 0
-              ? `${pluralize(groups.length, "horário", "horários")} · ${pluralize(sessions.length, "turma", "turmas")}`
-              : "Escolha a data, a turma e o seu lado da quadra."}
+            {!isLoading && timeSlots.length > 0
+              ? `${pluralize(timeSlots.length, "horário", "horários")} · ${pluralize(courtsCount, "turma", "turmas")}`
+              : "Escolha a data, o horário e o seu lado da quadra."}
           </p>
         </div>
         <DatePickerButton date={date} onClick={() => setCalendarOpen(true)} />
       </div>
 
+      {me && <GuestClaimBanner />}
+
       {calendarOpen && date && (
         <CalendarModal
           selectedDate={date}
           onSelect={selected => {
-            setManualDate(selected);
+            setSearchParams({ [DATE_PARAM]: selected }, { replace: true });
             setCalendarOpen(false);
           }}
           onClose={() => setCalendarOpen(false)}
@@ -95,50 +86,34 @@ export function PublicPage() {
 
       {isLoading && <p className="text-sm text-muted">Carregando...</p>}
       {isError && <p className="text-sm text-negative">{error?.message}</p>}
-      {!isLoading && !isError && sessions.length === 0 && (
+      {!isLoading && !isError && timeSlots.length === 0 && (
         <p className="rounded-lg border border-dashed border-control px-4 py-6 text-center text-sm text-muted">
           Ainda não há turmas cadastradas para esta data.
         </p>
       )}
 
-      {groups.map(([slotKey, slotSessions]) => {
-        const totalConfirmados = slotSessions.reduce(
-          (sum, s) => sum + s.confirmedCount,
-          0,
-        );
-        const totalVagas = slotSessions.reduce((sum, s) => sum + s.capacity, 0);
-        const isCollapsed = !collapsedSlots.has(slotKey);
-
-        return (
-          <section key={slotKey} className="flex flex-col gap-4">
-            <CollapsibleSectionHeader
-              label={`${slotSessions[0].startTime} - ${slotSessions[0].endTime}`}
-              meta={`${pluralize(slotSessions.length, "turma", "turmas")} · ${totalConfirmados} de ${totalVagas} vagas`}
-              collapsed={isCollapsed}
-              onToggle={() => toggleSlot(slotKey)}
+      {timeSlots.length > 0 && (
+        // Flex (e não grid): o card aberto com turmas montadas tem a largura
+        // das quadras, não de uma coluna fixa (ver `StudentTimeSlotCard`).
+        <div className="flex flex-wrap items-start gap-4">
+          {timeSlots.map(timeSlot => (
+            <StudentTimeSlotCard
+              key={timeSlot.id}
+              timeSlot={timeSlot}
+              me={me ?? null}
+              focused={timeSlot.id === focusedTimeSlotId}
+              myEnrollment={enrollmentService.findMyEnrollmentInTimeSlot(
+                myEnrollments,
+                timeSlot.id,
+              )}
+              guestEnrollment={enrollmentService.findGuestEnrollmentInTimeSlot(
+                guestEnrollments,
+                timeSlot.id,
+              )}
             />
-            {!isCollapsed && (
-              <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {slotSessions.map(session => (
-                  <StudentClassSessionCard
-                    key={session.id}
-                    session={session}
-                    me={me ?? null}
-                    myEnrollment={enrollmentService.findMyEnrollmentInClass(
-                      myEnrollments,
-                      session.id,
-                    )}
-                    guestEnrollment={enrollmentService.findGuestEnrollmentInClass(
-                      guestEnrollments,
-                      session.id,
-                    )}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+          ))}
+        </div>
+      )}
     </div>
   );
 }

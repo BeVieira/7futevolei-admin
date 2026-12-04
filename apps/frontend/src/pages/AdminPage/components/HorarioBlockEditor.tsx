@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { CLASS_LEVELS, ClassLevel } from "@domain";
+import { CourtLevelSelect } from "@components";
+import { ClassLevel } from "@domain";
 import { addOneHour } from "@utils";
 
 type Props = {
   index: number;
   startTime: string;
+  // Nível de cada turma.
   levels: ClassLevel[];
   onStartTimeChange: (value: string) => void;
   onCourtsChange: (count: number) => void;
@@ -77,7 +79,7 @@ export function HorarioBlockEditor({
           className="mb-2 block text-sm font-medium text-ink"
           htmlFor={`courts-${index}`}
         >
-          Quantidade de quadras
+          Quantidade de turmas (quadras)
         </label>
         <input
           id={`courts-${index}`}
@@ -95,27 +97,19 @@ export function HorarioBlockEditor({
         />
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
+        <p className="text-xs text-muted">
+          Cada turma é exclusiva de um nível: quem se inscrever entra na turma
+          do seu nível.
+        </p>
         {levels.map((level, courtIndex) => (
-          <div key={courtIndex}>
-            <p className="mb-2 text-sm font-medium text-ink">
-              Quadra {courtIndex + 1}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {CLASS_LEVELS.map(option => (
-                <label key={option} className="option">
-                  <input
-                    type="radio"
-                    name={`horario-${index}-quadra-${courtIndex}`}
-                    value={option}
-                    checked={level === option}
-                    onChange={() => onLevelChange(courtIndex, option)}
-                  />
-                  {option}
-                </label>
-              ))}
-            </div>
-          </div>
+          <CourtLevelSelect
+            key={courtIndex}
+            id={`horario-${index}-quadra-${courtIndex}`}
+            label={`Turma ${courtIndex + 1}`}
+            value={level}
+            onChange={newLevel => onLevelChange(courtIndex, newLevel)}
+          />
         ))}
       </div>
     </div>

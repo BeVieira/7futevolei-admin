@@ -3,14 +3,14 @@ import { receiptService, queryKeys } from "@domain";
 import { toActionError } from "@utils";
 
 async function reviewReceipt(
-  classSessionId: number,
+  timeSlotId: number,
   enrollmentId: number,
   status: "APPROVED" | "REJECTED",
   adminComment?: string,
 ) {
   try {
     return await receiptService.reviewReceipt(
-      classSessionId,
+      timeSlotId,
       enrollmentId,
       status,
       adminComment,
@@ -20,7 +20,7 @@ async function reviewReceipt(
   }
 }
 
-export function useReviewReceipt(classSessionId: number, enrollmentId: number) {
+export function useReviewReceipt(timeSlotId: number, enrollmentId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({
@@ -29,10 +29,10 @@ export function useReviewReceipt(classSessionId: number, enrollmentId: number) {
     }: {
       status: "APPROVED" | "REJECTED";
       adminComment?: string;
-    }) => reviewReceipt(classSessionId, enrollmentId, status, adminComment),
+    }) => reviewReceipt(timeSlotId, enrollmentId, status, adminComment),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.classes.detail(classSessionId),
+        queryKey: queryKeys.timeSlots.detail(timeSlotId),
       });
     },
   });

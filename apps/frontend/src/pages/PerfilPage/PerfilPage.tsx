@@ -95,7 +95,8 @@ function Perfil({ me }: { me: Me }) {
                 aria-pressed={selected}
                 disabled={updateSideMutation.isPending}
                 onClick={() => {
-                  if (me.preferredSide !== side) updateSideMutation.mutate(side);
+                  if (me.preferredSide !== side)
+                    updateSideMutation.mutate(side);
                 }}
                 className={`min-h-[40px] rounded px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
                   selected
@@ -120,6 +121,21 @@ function Perfil({ me }: { me: Me }) {
           >
             Continuar
           </Button>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-1">
+        <h2 className="text-base font-semibold text-ink">Seu nível</h2>
+        {me.level ? (
+          <p className="text-sm text-muted">
+            <span className="font-medium text-ink">{me.level}</span> — dado pelo
+            professor. É por ele que você entra nas turmas do seu nível.
+          </p>
+        ) : (
+          <p className="text-sm text-muted">
+            Ainda não classificado. O professor define o seu nível depois de te
+            ver jogar.
+          </p>
         )}
       </Card>
 

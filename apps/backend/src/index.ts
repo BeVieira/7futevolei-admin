@@ -6,10 +6,12 @@ import cookieParser from "cookie-parser";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./lib/swagger";
 import { authRouter } from "./routes/auth.routes";
-import { classSessionRouter } from "./routes/class-session.routes";
 import { enrollmentRouter } from "./routes/enrollment.routes";
 import { jobRouter } from "./routes/job.routes";
+import { guestRouter } from "./routes/guest.routes";
 import { pushRouter } from "./routes/push.routes";
+import { studentRouter } from "./routes/student.routes";
+import { courtRouter, timeSlotRouter } from "./routes/time-slot.routes";
 import { userRouter } from "./routes/user.routes";
 import { startReceiptReminderInterval } from "./lib/receipt-reminders";
 
@@ -55,7 +57,10 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
-app.use("/api/class-sessions", classSessionRouter);
+app.use("/api/time-slots", timeSlotRouter);
+app.use("/api/courts", courtRouter);
+app.use("/api/students", studentRouter);
+app.use("/api/guests", guestRouter);
 app.use("/api/enrollments", enrollmentRouter);
 app.use("/api/push", pushRouter);
 app.use("/api/users", userRouter);

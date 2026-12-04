@@ -4,6 +4,7 @@ import { PublicPage } from "./pages/PublicPage/PublicPage";
 import { LoginPage } from "./pages/LoginPage/LoginPage";
 import { AdminPage } from "./pages/AdminPage/AdminPage";
 import { AdminReceiptsPage } from "./pages/AdminReceiptsPage/AdminReceiptsPage";
+import { AdminStudentsPage } from "./pages/AdminStudentsPage/AdminStudentsPage";
 import { MinhasAulasPage } from "./pages/MinhasAulasPage/MinhasAulasPage";
 import { PerfilPage } from "./pages/PerfilPage/PerfilPage";
 
@@ -19,6 +20,7 @@ function App() {
         </Route>
         <Route element={<RequireAdmin />}>
           <Route path="admin" element={<AdminPage />} />
+          <Route path="admin/alunos" element={<AdminStudentsPage />} />
           <Route path="admin/cobranca" element={<AdminReceiptsPage />} />
         </Route>
       </Route>

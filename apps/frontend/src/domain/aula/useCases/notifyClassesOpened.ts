@@ -21,7 +21,7 @@ export function useNotifyClassesOpened() {
     // próximo clique precisa abrir a confirmação.
     onSettled: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.classes.openingNotificationToday,
+        queryKey: queryKeys.timeSlots.openingNotificationToday,
       });
     },
   });

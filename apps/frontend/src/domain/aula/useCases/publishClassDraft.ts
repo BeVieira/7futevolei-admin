@@ -4,14 +4,15 @@ import { ClassDraft } from "@domain/aula/types";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-// "Postar turmas": manda o rascunho inteiro (turmas + inscrições prévias)
+// "Postar turmas": manda o rascunho inteiro (horários, quadras e inscrições
+// prévias)
 // num POST só — o backend cria tudo numa transação — e só então apaga o
 // rascunho deste navegador. Se falhar, o rascunho fica intacto pra corrigir
 // e tentar de novo.
 async function publishClassDraft(draft: ClassDraft) {
   try {
-    const created = await aulaService.createClassesForDay(
-      aulaService.buildCreateClassesInput(draft),
+    const created = await aulaService.createTimeSlotsForDay(
+      aulaService.buildCreateTimeSlotsInput(draft),
     );
     aulaService.clearClassDraft();
     return created;
@@ -26,7 +27,7 @@ export function usePublishClassDraft() {
     mutationFn: publishClassDraft,
     onSuccess: () => {
       queryClient.setQueryData(queryKeys.classDraft, null);
-      queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
     },
   });
 }

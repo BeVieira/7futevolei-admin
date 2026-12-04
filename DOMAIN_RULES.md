@@ -6,19 +6,28 @@ onde/como está implementado. Para a organização do código em si, veja
 
 ## Modelo
 
-- **`ClassSession`** (turma/aula): uma data, um horário (`startTime`/
-  `endTime`, sempre 1h de duração), um nível (`Iniciante`/`Intermediário`/
-  `Avançado`), uma capacidade (padrão 8, editável), e opcionalmente um
-  horário de trava (`lockAt`).
+- **`TimeSlot`** (horário): uma data, um horário (`startTime`/`endTime`,
+  sempre 1h de duração) e opcionalmente um horário de trava (`lockAt`). **É
+  no horário que o aluno se inscreve** — ver "Turmas e inscrição". Um
+  horário por dia/início.
+- **`Court`** (turma/quadra): uma turma de um horário, **exclusiva de um
+  nível** (`Iniciante`/`Intermediário`/`Avançado`) e com uma capacidade
+  (padrão 8, metade por lado, editável). A vaga e a fila são da turma.
 - **`User`** (conta): criada no primeiro login com Google — nome, e-mail,
-  foto do Google e papel (`STUDENT` ou `ADMIN`). Ver "Autenticação e
-  identificação".
-- **`Enrollment`** (inscrição): de um **usuário** (`userId`) **ou** de um
-  **convidado** só pelo nome (`guestName`) — inscrito pelo admin ou se
-  inscrevendo sozinho, sem conta — sempre exatamente um dos dois. Mais um lado da quadra (`LEFT`/`RIGHT`) e um
-  status (`CONFIRMED` ou `WAITLISTED`). Um usuário tem no máximo uma
-  inscrição por turma (uma segunda tentativa responde `409`); convidados
-  não têm essa trava (dois "João" convidados podem coexistir).
+  foto do Google, papel (`STUDENT` ou `ADMIN`) e o **nível** dado pelo
+  admin. Ver "Autenticação e identificação" e "Níveis".
+- **`Guest`** (convidado): quem joga sem conta — nome, lado e o **nível**
+  dado pelo admin. Persistente: o admin classifica uma vez e vale pras
+  próximas aulas. Ver "Convidado".
+- **`Enrollment`** (inscrição): num horário, de exatamente um entre uma
+  **conta** (`userId`), um **convidado** (`guestId`) ou um **convidado
+  legado** só pelo nome (`guestName` — inscrições feitas pelo admin antes
+  dos convidados cadastrados). Mais um lado da quadra (`LEFT`/`RIGHT`), um
+  status (`CONFIRMED` numa turma, `WAITLISTED` na espera de um nível, ou
+  `AWAITING_LEVEL` sem nível ainda), o nível da turma em que entrou
+  (`classLevel`) e a turma (`courtId`, só confirmado). Conta e convidado
+  têm no máximo uma inscrição por horário (uma segunda tentativa responde
+  `409`).
 
 ## Autenticação e identificação
 
@@ -64,51 +73,78 @@ faz upsert do `User` pelo id da conta Google:
   responde `404`). Sem sessão, essas rotas respondem `401`. "Minhas aulas"
   e o perfil mandam pro login e voltam pra mesma tela depois; as telas do
   admin, logado como aluno, voltam pra tela inicial.
-- **Só admin:** criar/editar/remover turma, remover inscrição, inscrever
-  alguém (um usuário cadastrado, escolhido por busca de nome/e-mail, ou um
-  convidado pelo nome), ver os comprovantes e quem é convidado nas turmas,
-  e aprovar/negar comprovante. Sem sessão `401`; com sessão de aluno `403`.
+- **Só admin:** criar/editar/excluir horário e turma, remover inscrição,
+  inscrever alguém (uma conta ou um convidado já cadastrado, escolhidos
+  pela mesma busca, ou um convidado novo pelo nome), dar o nível de cada
+  aluno, ver os comprovantes, o nível e quem é convidado nos horários, e
+  aprovar/negar comprovante. Sem sessão `401`; com sessão de aluno `403`.
 
-**Convidado:** inscrição só com um nome, para quem não tem (ou não quer)
-conta — feita pelo admin ou pela própria pessoa (abaixo). Ocupa vaga e
-entra na fila igual a qualquer inscrição, mas não recebe notificação e não
-tem tela de comprovante (o pagamento é tratado por fora com o professor).
-O admin remove qualquer convidado.
+**Convidado:** quem joga sem conta. É uma pessoa cadastrada (`Guest`:
+nome, lado e nível), criada na primeira inscrição — pelo admin ("Convidado
+novo" no formulário de inscrever) ou pela própria pessoa (abaixo). Ocupa
+vaga e entra na fila igual a qualquer inscrição, mas não recebe
+notificação e não tem tela de comprovante (o pagamento é tratado por fora
+com o professor). O admin remove qualquer convidado de um horário.
+
+- **Classificado uma vez:** o nível do convidado fica no cadastro dele.
+  Na próxima aula, o admin acha o mesmo convidado na busca de inscrever (já
+  com o nível), e quem se inscreve sozinho é reconhecido pelo aparelho
+  (abaixo) — nos dois casos, sem classificar de novo.
+- **Convidado legado:** inscrições de convidado feitas pelo admin antes dos
+  convidados cadastrados ficaram só com o nome (`guestName`): não têm
+  nível, não aparecem em "Alunos" e não são reconhecidas depois.
 
 **Convidado sem conta (auto-inscrição):** na tela pública, quem não está
-logado clica "Quero participar" e preenche **nome e lado** (o lado é
-escolhido a cada inscrição, já que não há perfil; o aparelho lembra o
-último nome/lado pra pré-preencher). O convite pra criar a conta vem
-depois da inscrição (ver "Convite para criar conta e instalar o app"). A
-inscrição segue as
-mesmas regras de vaga por lado, lista de espera e aviso de lista trancada.
+logado clica "Quero participar", vê antes o convite pra criar a conta (ver
+"Convite para criar conta") e, escolhendo "Agora não", preenche **nome e
+lado** (o lado é escolhido a cada inscrição, já que não há perfil; o
+aparelho lembra o último nome/lado pra pré-preencher). A inscrição segue as
+mesmas regras de vaga por lado, lista de espera, nível e aviso de lista
+trancada.
 
-- **Cancelar só pelo mesmo aparelho:** a inscrição devolve um código
-  secreto, guardado no navegador (o banco guarda só o hash dele). Com o
-  código, o aparelho mostra "você está inscrito/na lista de espera" no card
-  da turma e oferece "Cancelar minha vaga" — respeitando a trava, como o
-  aluno logado. Outro aparelho, ou dados do navegador apagados, perde o
-  código: aí só o admin remove. Convidado inscrito pelo admin nunca tem
-  código.
-- **Sem trava de duplicidade:** como todo convidado, o mesmo nome pode se
-  inscrever mais de uma vez na turma. Quem se inscreveu sem conta e depois
-  loga continua vendo a vaga de convidado naquele aparelho (não vira
-  inscrição da conta).
+- **Reconhecido pelo aparelho:** a primeira inscrição devolve um **código
+  do aparelho**, guardado no navegador (o banco guarda só o hash dele). As
+  próximas inscrições mandam esse código, e o backend reconhece o mesmo
+  convidado — com o nível que o admin já deu — atualizando nome e lado
+  pelo que foi digitado. Outro aparelho, ou dados do navegador apagados,
+  perde o código: a próxima inscrição nasce como um convidado novo (sem
+  nível), que o admin vê em "Alunos".
+- **Cancelar só pelo mesmo aparelho:** com o código, o aparelho mostra
+  "você está inscrito/na lista de espera" no card do horário e oferece
+  "Cancelar minha vaga" — respeitando a trava, como o aluno logado. Sem o
+  código, só o admin remove. Convidado criado pelo admin nunca tem código.
+- **Uma vez por horário:** o mesmo convidado (mesmo aparelho) não se
+  inscreve duas vezes no mesmo horário (`409`).
+- **Virou conta? Junta.** Quem se inscreveu sem conta e depois loga **no
+  mesmo aparelho** vê, na tela inicial, "Você já jogou como convidado
+  neste aparelho?" com o nome do convidado e duas opções:
+  - **"Juntar ao meu perfil"**: as inscrições do convidado passam pra
+    conta (com o lado em que foram feitas), e o nível e o lado do
+    convidado completam o perfil se a conta ainda não tiver os seus. O
+    convidado deixa de existir. Inscrição num horário em que a conta já
+    está inscrita fica no convidado (não dá pra ter duas vagas no mesmo
+    horário) — o aviso pede pra cancelar a que sobrar.
+  - **"Não sou eu"** (aparelho emprestado): não pergunta mais naquele
+    aparelho; a vaga de convidado continua aparecendo e cancelável ali.
+
+  É perguntado, e não automático, porque o aparelho pode ser de outra
+  pessoa.
 - **Limite por IP:** inscrição e cancelamento de convidado aceitam 60
   tentativas por IP a cada 15 minutos (folgado: a turma pode estar toda no
   Wi-Fi da arena), só pra segurar um loop enchendo turmas de nomes falsos.
 
-**Nome exibido = `User.name` atual** (join, não cópia): trocar o nome no
-perfil muda o nome em todas as listas, inclusive em turmas passadas.
-Convidado aparece com o nome digitado pelo admin; a etiqueta "convidado"
-aparece **só na visão do admin**.
+**Nome exibido = nome atual** (join, não cópia): trocar o nome no perfil
+muda o nome em todas as listas, inclusive em aulas passadas. Convidado
+aparece com o nome do cadastro dele (o último digitado); a etiqueta
+"convidado" e o nível aparecem **só na visão do admin**.
 
 ### Perfil
 
 Todo usuário logado tem uma página de perfil (`/perfil`, aberta pela foto
 no cabeçalho) com a foto do Google, o **nome editável** (1 a 100
 caracteres, espaços nas pontas removidos), o e-mail (só leitura — vem do
-Google), as notificações do aparelho e o botão de sair. O nome escolhido
+Google), o **nível** (só leitura — dado pelo admin, ou "ainda não
+classificado"), as notificações do aparelho e o botão de sair. O nome escolhido
 ali nunca é sobrescrito pelo Google nos logins seguintes; a foto, sim.
 
 ### Sessão
@@ -144,33 +180,137 @@ fato, não é só limpar cookie no navegador.
 Verificação/aprovação de comprovante continua sendo feita por uma pessoa
 (não é verificação automática de pagamento).
 
+## Níveis
+
+Todo aluno — conta ou convidado — tem um nível (`Iniciante`,
+`Intermediário`, `Avançado`) **dado pelo admin**, ou ainda não tem ("sem
+nível"). O nível fica no cadastro: o admin classifica **uma vez** e vale
+pras próximas aulas — a conta carrega o nível, e o convidado também (pelo
+aparelho, ou escolhido pelo admin na busca). O aluno com conta vê o
+próprio nível no perfil.
+
+- **Onde o admin classifica:**
+  - na aba **"Alunos"** — contas e convidados numa lista só, com chips de
+    filtro e contagem ("Sem nível", cada nível, "Todos") e busca por nome.
+    Abre em "Sem nível", com quem se inscreveu mais recentemente primeiro.
+    Cada linha tem os três níveis em botões; **um toque salva**. Tocar no
+    nível já marcado volta pra "sem nível". Quem acabou de ser classificado
+    continua na lista atual até trocar de filtro/busca, pra conferir e
+    corrigir um toque errado;
+  - no **card do horário**, na seção **"Aguardando nível"** (ver abaixo);
+  - ao criar um **convidado novo** no formulário de inscrever (nível
+    opcional).
+- **Onde o admin vê:** cada inscrito, nos horários, no rascunho e na busca
+  de inscrever, aparece com a etiqueta do nível (ou "sem nível", em
+  destaque de aviso).
+- **Mudar o nível de alguém** só vale pras **próximas** inscrições: quem já
+  está numa turma ou na espera continua onde está.
+- **Duplicados:** o mesmo aluno pode acabar com dois cadastros (convidado
+  que se inscreveu de outro aparelho, ou que criou a conta em outro
+  aparelho). Em "Alunos", o card **"Possíveis duplicados"** junta pares com
+  o mesmo nome (primeiro + último nome, sem acento nem maiúscula) em que
+  pelo menos um é convidado. **"Juntar"** passa as inscrições e o nível do
+  convidado pra conta (ou, entre dois convidados, pro que tem nível — ou
+  jogou mais recentemente), com a mesma regra de conflito de horário de
+  "Virou conta? Junta". **"Não é a mesma pessoa"** esconde o par naquele
+  navegador. Duas contas com o mesmo nome nunca são sugeridas (conta não
+  é juntada).
+
+## Turmas e inscrição
+
+Cada horário tem uma ou mais **turmas** (quadras), e **cada turma é
+exclusiva de um nível**, definido pelo admin ao criar o horário. Só entra
+numa turma quem é daquele nível — não existe exceção manual.
+
+O aluno se inscreve no **horário** (não escolhe turma). O sistema decide:
+
+- **Com nível:** entra na **1ª turma do nível dele** (pela ordem das
+  turmas) **com vaga no lado dele**; enche a 1ª antes de ir pra 2ª. Sem
+  vaga em nenhuma turma do nível, vai pra **lista de espera daquele
+  nível**. Se o horário **não tem turma do nível dele**, a inscrição é
+  recusada (`409`, "Não há turma do seu nível neste horário") — logado, o
+  card já mostra isso no lugar do botão. Vale igual pro admin inscrevendo.
+- **Sem nível:** a inscrição fica **"aguardando nível"** — não ocupa vaga
+  e não está na espera de nenhuma turma. O admin vê a pessoa no card do
+  horário, em "Aguardando nível", e dá o nível com um toque: a partir daí
+  ela fica classificada, e **todas** as inscrições dela que aguardavam
+  nível entram na turma do nível (ou na espera dela), como se tivessem
+  acabado de se inscrever — na posição da fila da hora em que se
+  inscreveram. Se o horário não tem turma desse nível, continua
+  aguardando; se o admin criar uma turma desse nível depois, entra nela.
+- **O nível da inscrição é o da hora em que ela entrou na turma/espera**:
+  mudar o nível da pessoa depois não mexe nela.
+
+Ex.: turmas Intermediário e Avançado (4 vagas por lado cada) e 9
+Intermediários da direita → 4 na turma Intermediário, 5 na espera do
+Intermediário; a turma Avançado fica livre pros Avançados.
+
+**O que o aluno vê** (sempre pelo nível — "quadra" e o número da quadra são
+só do admin):
+
+- O card público do horário mostra **as turmas, ordenadas por nível**
+  (Iniciante → Avançado), cada uma com o nível em destaque, os nomes de
+  cada lado e quantos esperam vaga naquele nível. Duas turmas do mesmo
+  nível viram "Intermediário 1" e "Intermediário 2". A turma do aluno
+  logado vem destacada ("Sua turma"). Embaixo, quem aguarda nível. O modal
+  "na espera" lista a fila de cada nível, na ordem.
+- Inscrito: "Sua turma: Intermediário"; na espera: "você está na lista de
+  espera da turma Intermediário"; sem nível: "aguardando o professor
+  definir seu nível". "Comprovantes" (Minhas aulas) mostra o mesmo.
+- No computador, o card aberto cresce até caber as turmas lado a lado (no
+  mínimo o tamanho de um card normal, no máximo a largura da tela); no
+  celular, uma embaixo da outra.
+- É público como o resto da lista — só nomes e o nível da turma; o nível
+  de cada aluno continua só na visão do admin.
+
+**No admin** ("Turmas do dia"), cada horário é um divisor que abre e fecha;
+dentro dele, nesta ordem: **"Inscrever aluno"** (primeiro — a inscrição é
+no horário e o sistema escolhe a turma pelo nível), com "Excluir horário"
+ao lado; "Aguardando nível", com os botões de nível; um
+**card por turma** (nível, vagas, quem está nela e remover — o primeiro
+card de cada nível mostra também a lista de espera daquele nível); e, por
+último, **"+ Turma"**. Cada card de turma tem **"Editar · Remover"** no
+topo; o "Editar" muda o **nível** (só com a turma vazia de confirmados —
+quem está nela é do nível antigo), as **vagas** e o **horário de trava da
+lista** — este é do horário, então vale pra todas as turmas dele.
+
+No formulário "Criar turmas", "+ Adicionar horário" já sugere o início no
+fim do horário anterior (06:00 → 07:00 → 08:00...); o mesmo vale pra
+"+ Adicionar horário" no rascunho.
+
 ## Criar turmas: rascunho e postagem
 
-Criar as turmas de um dia tem duas etapas:
+Criar os horários de um dia tem duas etapas:
 
 1. **Gerar rascunho** ("Criar turmas", na tela do admin): o admin escolhe
-   a data, a trava de lista (opcional) e os horários com as quadras/níveis.
-   Isso **não grava nada no banco** — vira um rascunho guardado só no
-   navegador do admin. Nenhum aluno vê essas turmas (nem na tela pública,
-   nem no calendário, nem no "Notificar alunos").
-2. **No rascunho** (fim da página), o admin pode adicionar e remover
-   turmas — uma turma a mais num horário que já existe (até 8 quadras por
-   horário) ou um horário novo — e inscrever alunos cadastrados ou
-   convidados em cada turma, ou remover inscritos. Remover a última turma
-   não apaga o rascunho (fica vazio, e "Postar turmas" desabilitado até ter
-   ao menos uma). Confirmado × lista de espera aparece como previsão, pela ordem
-   em que o admin inscreveu (mesma regra de "Vagas por lado").
-3. **Postar turmas** publica tudo de uma vez: as turmas e as inscrições
-   prévias, **atomicamente** — se qualquer inscrição for inválida (aluno
-   que ainda não escolheu o lado no perfil, o mesmo aluno duas vezes
-   numa turma, conta inexistente), nada é publicado e o rascunho continua
-   lá pra corrigir. Ao postar, a ordem do rascunho vira a ordem de
-   inscrição (`createdAt`), então quem foi inscrito primeiro é confirmado
-   primeiro e fica na frente da fila de espera. O lado de aluno cadastrado
-   é o do perfil **no momento de postar**.
+   a data, a trava de lista (opcional) e os horários com a quantidade de
+   turmas e o nível de cada uma (padrão: Iniciante, Intermediário,
+   Avançado). Isso **não grava nada no banco** — vira um rascunho guardado
+   só no navegador do admin. Nenhum aluno vê esses horários.
+2. **No rascunho** (fim da página), cada horário é um card: o admin
+   acrescenta/remove turmas (de 1 a 8), muda o nível de cada uma, remove o
+   horário inteiro, acrescenta um horário novo e inscreve contas,
+   convidados cadastrados ou convidados novos (com nível opcional), ou
+   remove inscritos. A previsão mostra, pela ordem em que o admin
+   inscreveu, quem fica em cada turma, quem vai pra espera e quem aguarda
+   nível (mesma regra de "Turmas e inscrição"). Quem tem nível e não tem
+   turma do nível no horário aparece em vermelho, e "Postar turmas" fica
+   desabilitado até resolver (trocar o nível de uma turma, acrescentar uma,
+   ou remover a pessoa).
+3. **Postar turmas** publica tudo de uma vez: horários, turmas e
+   inscrições prévias, **atomicamente** — se qualquer coisa for inválida
+   (horário que já existe nesse dia, aluno que ainda não escolheu o lado no
+   perfil, pessoa com nível sem turma do nível, a mesma pessoa duas vezes
+   num horário, conta ou convidado inexistente), nada é publicado e o
+   rascunho continua lá pra corrigir. Ao postar, a ordem do rascunho vira
+   a ordem de inscrição (`createdAt`), então quem foi inscrito primeiro
+   entra primeiro na turma e fica na frente da fila de espera. O lado e o
+   nível da conta são os do perfil **no momento de postar**.
 
 Regras do rascunho:
 
+- **Rascunho antigo** é convertido ao abrir: inscritos por turma viram a
+  fila do horário, e turma sem nível vira Iniciante.
 - **Um rascunho por vez**, por navegador. Com um rascunho aberto, "Gerar
   rascunho" fica bloqueado até postar ou descartar.
 - Sobrevive a recarregar a página (fica no `localStorage`), mas não é
@@ -178,14 +318,16 @@ Regras do rascunho:
   Em modo privado/storage bloqueado, vale só enquanto a tela estiver aberta.
 - "Descartar rascunho" (com confirmação) apaga tudo sem publicar.
 - Inscrição prévia não manda notificação (como qualquer inscrição feita
-  pelo admin), e a capacidade é a padrão (8) — editável depois de postada.
+  pelo admin), e a capacidade de cada turma é a padrão (8) — editável
+  depois de postada.
 
-## Vagas por lado, não por turma
+## Vagas por lado
 
-A capacidade de uma turma é dividida ao meio entre os dois lados da quadra:
-`capacidadePorLado = Math.floor(capacidade / 2)`. Os dois lados enchem (e
-entram em lista de espera) **independentemente** — uma turma com 4 vagas
-confirmadas de um lado e 2 de espera do outro é um estado normal.
+A capacidade de cada turma é dividida ao meio entre os dois lados:
+`vagasPorLado = Math.floor(capacidadeDaTurma / 2)`. Os lados enchem (e
+entram em lista de espera) **independentemente** — uma turma com o lado
+esquerdo cheio e espera só do direito é um estado normal. O total do
+horário (soma das turmas) é o que aparece como "x/y vagas".
 
 O lado é um dado do **usuário**, não de cada inscrição: o usuário escolhe uma
 vez no /perfil (`User.preferredSide`) e toda inscrição dele — feita por ele
@@ -197,37 +339,36 @@ já feitas continuam no lado em que foram feitas. Só o **convidado** (sem
 conta) tem o lado escolhido na hora — pelo admin, ou por ele mesmo na
 auto-inscrição.
 
-Se o lado já tem `capacidadePorLado` confirmados, a inscrição nasce
-`WAITLISTED` nesse lado, não `CONFIRMED`.
+## Promoção da lista de espera (FIFO por nível)
 
-## Promoção da lista de espera (FIFO por lado)
+Quando abre vaga numa turma — cancelamento do aluno, remoção pelo admin,
+turma nova ou capacidade maior — sobe automaticamente o **mais antigo da
+espera daquele nível e daquele lado** (`createdAt` mais antigo primeiro),
+pra 1ª turma do nível com vaga. Nunca cruza pra outro lado nem pra outro
+nível.
 
-Quando uma vaga confirmada de um lado libera — por cancelamento do aluno,
-remoção pelo admin, ou aumento de capacidade — o **próximo da fila daquele
-lado**, por ordem de inscrição (`createdAt` mais antigo primeiro), é
-promovido a confirmado automaticamente. Nunca é escolhido por outro
-critério (nível, ordem alfabética, etc.), e nunca cruza para o outro lado.
+## Mudar as turmas de um horário já postado
 
-## Editar a capacidade de uma turma já existente reencaixa todo mundo
+Tudo acontece atomicamente, junto com a mudança — não é uma ação separada
+que o admin precisa disparar:
 
-Mudar a capacidade de uma turma com inscritos dispara um reencaixe
-imediato, lado a lado:
-
-- **Aumentou a capacidade** → promove os mais antigos da lista de espera
-  daquele lado, um por vaga aberta, até preencher ou esvaziar a espera.
-- **Diminuiu a capacidade** → os **últimos confirmados a entrar** daquele
-  lado (não os primeiros) voltam para a lista de espera, na quantidade
-  necessária para caber na nova capacidade. Quem entrou primeiro tem
-  prioridade de permanecer confirmado.
-
-Isso acontece atomicamente junto com a mudança de capacidade — não é uma
-ação separada que o admin precisa disparar.
+- **Turma nova** → sobe a espera daquele nível, e entra quem aguardava
+  turma desse nível (já classificado).
+- **Capacidade maior** → sobe a espera do nível, um por vaga aberta.
+- **Capacidade menor** → os **últimos a entrar naquela turma** (não os
+  primeiros), no lado que estourou, voltam pra espera do nível — na frente
+  de quem se inscreveu depois deles.
+- **Turma removida** (a última não sai; pra tirar tudo, exclua o horário)
+  → quem estava nela vai pra espera do nível, e a espera é reprocessada:
+  quem couber nas outras turmas do nível sobe (o mais antigo primeiro).
+- **Nível da turma** → só com a turma vazia de confirmados (`409` senão);
+  ela passa a receber a espera do nível novo.
 
 ## Trancar a lista (`lockAt`)
 
-O admin pode definir um horário de corte por turma (o mesmo horário se
-aplica a todas as turmas de um rascunho — ver "Criar turmas: rascunho e
-postagem").
+O admin pode definir um horário de corte por horário (o mesmo se aplica a
+todos os horários de um rascunho — ver "Criar turmas: rascunho e
+postagem"; depois de postado, é editável em "Trava da lista" no card).
 Depois desse horário:
 
 - **O aluno que já está inscrito (logado ou convidado sem conta) não
@@ -278,22 +419,27 @@ recebe** — não tem conta nem aparelho.
 - **Saiu da lista de espera → confirmado** (por cancelamento de outro
   aluno, remoção pelo admin ou aumento de capacidade): avisa quem foi
   promovido. Abre "Minhas aulas".
-- **Voltou de confirmado para a lista de espera** (o admin reduziu a
-  capacidade e ele estava entre os últimos confirmados a entrar): avisa
-  quem foi rebaixado. Abre "Minhas aulas".
+- **Voltou de confirmado para a lista de espera** (o admin reduziu as
+  vagas do horário e ele estava entre os últimos confirmados a entrar):
+  avisa quem foi rebaixado. Abre "Minhas aulas".
 - **Admin removeu a inscrição:** avisa o aluno removido (confirmado ou na
   espera). Abre o início.
-- **Admin excluiu a turma:** avisa todos os inscritos dela (confirmados e
-  na espera). Abre o início.
+- **Admin excluiu o horário:** avisa todos os inscritos dele (confirmados
+  e na espera). Abre o início.
+- **Sua turma está definida:** a inscrição aguardava nível e o admin deu o
+  nível — "Na aula de qui, 17/11, às 07:00 sua turma é Intermediário."
+  (só quando entrou direto na turma; se foi pra espera, nada — avisa quando
+  sair dela). Abre "Minhas aulas".
 - **Lembrete de cobrança:** a aula terminou e o comprovante não foi
   enviado — avisa cada inscrito **confirmado** sem comprovante (ver
   abaixo). Abre "Minhas aulas".
 - **Turmas abertas:** disparado à mão pelo admin (ver abaixo) — avisa
   **todos** os aparelhos com notificação ativa. Abre o início.
 
-Os quatro primeiros saem na hora da mudança e só se a aula ainda não
-terminou (mexer numa turma antiga não avisa ninguém). O texto sempre traz
-o nível, o dia (dd/mm) e o horário da aula. Falha no envio nunca desfaz a
+Esses avisos (todos menos o lembrete e as turmas abertas) saem na hora da mudança e só se a aula ainda não
+terminou (mexer num horário antigo não avisa ninguém). O texto sempre traz
+o dia (dd/mm) e o horário da aula (o nível só no aviso de turma definida:
+a inscrição é no horário). Falha no envio nunca desfaz a
 inscrição/remoção — o aviso é "melhor esforço".
 
 ### Lembrete de cobrança
@@ -342,27 +488,25 @@ inscrição/remoção — o aviso é "melhor esforço".
   ou ativado, e não aparece se o aparelho não suporta, bloqueou ou já
   ativou. No iPhone sem o app instalado, mostra como instalar.
 
-## Convite para criar conta e instalar o app
+## Convite para criar conta
 
-Depois de uma **auto-inscrição de convidado** dar certo na tela pública,
-aparece um pop-up que confirma a vaga (ou a lista de espera) e convida a
-criar a conta com o Google (vai pro `/login` e volta pra mesma tela) e a
-instalar o app.
+Quem **não está logado** e toca em "Quero participar" vê, **antes** de se
+inscrever, um pop-up que mostra o que a conta dá a mais (inscrição em 1
+toque, aviso ao sair da espera, comprovante pelo app, todas as aulas num
+lugar) com duas saídas:
 
-- **No máximo uma vez a cada 24h por aparelho:** ao aparecer, grava um
-  cookie que vence em 24h — fechar ou aceitar dá no mesmo. Enquanto o
-  cookie vale, novas inscrições sem conta não mostram o pop-up.
-- **Só convidado sem conta:** inscrição logada não mostra, e o admin
-  inscrevendo um convidado (tela do admin) também não.
-- **Instalação conforme o aparelho:** com o app já aberto pelo ícone, a
-  parte de instalar some. No Chrome/Edge/Android que oferecem o pedido
-  nativo, um botão "Instalar o app" abre esse pedido; aceito, avisa que
-  pode vir uma verificação de segurança do Google e que o ícone fica na
-  tela de início. Senão, no iPhone e
-  no Android aparece o passo a passo em texto e um vídeo do sistema
-  (`public/tutoriais/instalar-iphone.mp4` e `instalar-android.mp4`); no
-  computador sem pedido nativo, nada. No iPhone, avisa que o app instalado
-  não compartilha o login com o Safari.
+- **"Criar minha conta com o Google"**: vai pro `/login` e volta pra tela
+  pública **na mesma data, com o card daquele horário aberto**
+  (`/?data=<dia>&horario=<id>`) — falta só tocar em "Quero participar" (ou
+  escolher o lado, na primeira vez, e "Continuar").
+- **"Agora não, me inscrever como convidado"**: abre o formulário de nome
+  e lado. O "agora não" vale **até fechar o navegador**: as próximas
+  inscrições na mesma visita vão direto pro formulário; na próxima visita,
+  o convite aparece de novo.
+
+Logado, o pop-up nunca aparece, e o admin inscrevendo um convidado também
+não. A instrução de instalar o app fica no convite de notificações (depois
+da inscrição de quem tem conta) e no perfil.
 
 ## Fora de escopo (por enquanto)
 

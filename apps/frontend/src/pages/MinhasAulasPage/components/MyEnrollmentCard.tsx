@@ -19,10 +19,10 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
 };
 
 export function MyEnrollmentCard({ entry }: Props) {
-  const { classSession, enrollment, receipt } = entry;
+  const { timeSlot, court, enrollment, receipt } = entry;
   const [file, setFile] = useState<File | null>(null);
 
-  const submitMutation = useSubmitReceipt(classSession.id, enrollment.id);
+  const submitMutation = useSubmitReceipt(timeSlot.id, enrollment.id);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,24 +37,21 @@ export function MyEnrollmentCard({ entry }: Props) {
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-semibold text-ink">
-            {classSession.classLevel}
+            {court?.classLevel ?? enrollment.classLevel ?? "Aguardando nível"}
           </span>
           <span
             className={`flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
-              enrollment.status === "WAITLISTED"
-                ? "border border-warning-border bg-warning-bg text-warning-ink"
-                : "bg-accent-soft text-accent-ink"
+              enrollment.status === "CONFIRMED"
+                ? "bg-accent-soft text-accent-ink"
+                : "border border-warning-border bg-warning-bg text-warning-ink"
             }`}
           >
-            {enrollment.status === "WAITLISTED"
-              ? "Lista de espera"
-              : "Confirmado"}
+            {enrollmentService.statusLabel(enrollment.status)}
           </span>
         </div>
         <p className="num text-[13px] text-muted">
-          {formatDateLabel(classSession.date)} ·{" "}
-          {classSession.startTime}-{classSession.endTime} ·{" "}
-          {enrollmentService.sideLabel(enrollment.side)}
+          {formatDateLabel(timeSlot.date)} · {timeSlot.startTime}-
+          {timeSlot.endTime} · {enrollmentService.sideLabel(enrollment.side)}
         </p>
       </div>
 

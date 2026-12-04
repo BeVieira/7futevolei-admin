@@ -17,15 +17,15 @@ type UploadedFile = {
 
 // Só o dono da inscrição envia comprovante dela — convidado (sem `userId`)
 // não tem tela de comprovante. Chamado antes do upload pro Storage, pra não
-// subir arquivo de quem não pode enviar. Inscrição de outra turma, de outro
+// subir arquivo de quem não pode enviar. Inscrição de outro horário, de outro
 // usuário ou inexistente respondem igual (404), sem revelar qual é o caso.
 export async function ensureEnrollmentBelongsToUser(
-  classSessionId: number,
+  timeSlotId: number,
   enrollmentId: number,
   userId: number,
 ) {
   const enrollment = await prisma.enrollment.findFirst({
-    where: { id: enrollmentId, classSessionId, userId },
+    where: { id: enrollmentId, timeSlotId, userId },
     select: { id: true },
   });
 

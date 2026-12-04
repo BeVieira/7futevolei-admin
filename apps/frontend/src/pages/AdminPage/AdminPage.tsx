@@ -12,18 +12,18 @@ import {
   TimeSlotInput,
   aulaService,
   useGetClassDraft,
-  useGetClassesByDate,
   useGetNextAvailableDate,
+  useGetTimeSlotsByDate,
   useSaveClassDraft,
 } from "@domain";
 import {
+  addOneHour,
   buildLockTimeOptions,
   formatDateLabel,
   formatPreviousDayLabel,
-  pluralize,
 } from "@utils";
 
-import { AdminClassSessionCard } from "./components/AdminClassSessionCard";
+import { AdminTimeSlotSection } from "./components/AdminTimeSlotSection";
 import { ClassDraftSection } from "./components/ClassDraftSection";
 import { HorarioBlockEditor } from "./components/HorarioBlockEditor";
 import { NotifyClassesOpenedButton } from "./components/NotifyClassesOpenedButton";
@@ -34,33 +34,18 @@ export function AdminPage() {
   const [blocks, setBlocks] = useState<TimeSlotInput[]>(() => [
     aulaService.buildDefaultTimeSlot(),
   ]);
-  const [collapsedSlots, setCollapsedSlots] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [formCollapsed, setFormCollapsed] = useState(true);
   const [lockAt, setLockAt] = useState("20:00");
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   const date = manualDate ?? nextAvailableDate ?? "";
 
-  const { data: sessions = [], isLoading: isLoadingSessions } =
-    useGetClassesByDate(date, { enabled: Boolean(date) });
-  const isLoading = isLoadingSessions || !date;
+  const { data: timeSlots = [], isLoading: isLoadingTimeSlots } =
+    useGetTimeSlotsByDate(date, { enabled: Boolean(date) });
+  const isLoading = isLoadingTimeSlots || !date;
 
   const { data: draft = null } = useGetClassDraft();
   const saveDraftMutation = useSaveClassDraft();
-
-  function toggleSlot(slotKey: string) {
-    setCollapsedSlots(prev => {
-      const next = new Set(prev);
-      if (next.has(slotKey)) {
-        next.delete(slotKey);
-      } else {
-        next.add(slotKey);
-      }
-      return next;
-    });
-  }
 
   function updateBlockStartTime(index: number, value: string) {
     setBlocks(prev =>
@@ -100,8 +85,35 @@ export function AdminPage() {
     );
   }
 
+  // O horário novo começa quando o anterior termina (aulas de 1h em
+  // sequência: 06:00, 07:00, 08:00...).
   function addBlock() {
-    setBlocks(prev => [...prev, aulaService.buildDefaultTimeSlot()]);
+    setBlocks(prev => {
+      const last = prev[prev.length - 1];
+      return [
+        ...prev,
+        aulaService.buildDefaultTimeSlot(
+          last ? addOneHour(last.startTime) : undefined,
+        ),
+      ];
+    });
+  }
+
+  // Divisores de horário abertos (por id) — começam fechados.
+  const [expandedSlots, setExpandedSlots] = useState<Set<number>>(
+    () => new Set(),
+  );
+
+  function toggleSlot(timeSlotId: number) {
+    setExpandedSlots(prev => {
+      const next = new Set(prev);
+      if (next.has(timeSlotId)) {
+        next.delete(timeSlotId);
+      } else {
+        next.add(timeSlotId);
+      }
+      return next;
+    });
   }
 
   function removeBlock(index: number) {
@@ -118,8 +130,6 @@ export function AdminPage() {
       { onSuccess: () => setFormCollapsed(true) },
     );
   }
-
-  const groups = aulaService.groupClassesByTimeSlot(sessions);
 
   return (
     <div className="flex flex-col gap-6">
@@ -165,7 +175,9 @@ export function AdminPage() {
           >
             <p className="text-sm text-muted">
               Criando para{" "}
-              <span className="font-medium text-ink">{formatDateLabel(date)}</span>
+              <span className="font-medium text-ink">
+                {formatDateLabel(date)}
+              </span>
             </p>
 
             <div>
@@ -191,7 +203,7 @@ export function AdminPage() {
               <p className="mt-1.5 text-xs text-muted">
                 A lista tranca no dia anterior ({formatPreviousDayLabel(date)}
                 ), no horário escolhido. Após isso, quem já estiver inscrito não
-                poderá mais cancelar. Vale para todas as turmas deste
+                poderá mais cancelar. Vale para todos os horários deste
                 rascunho.
               </p>
             </div>
@@ -233,43 +245,23 @@ export function AdminPage() {
           </h2>
           <NotifyClassesOpenedButton
             date={date}
-            disabled={isLoading || sessions.length === 0}
+            disabled={isLoading || timeSlots.length === 0}
           />
         </div>
         {isLoading && <p className="text-sm text-muted">Carregando...</p>}
-        {!isLoading && sessions.length === 0 && (
+        {!isLoading && timeSlots.length === 0 && (
           <p className="rounded-lg border border-dashed border-control px-4 py-6 text-center text-sm text-muted">
             Ainda não há turmas cadastradas para esta data.
           </p>
         )}
-        {groups.map(([slotKey, slotSessions]) => {
-          const totalInscritos = slotSessions.reduce(
-            (sum, s) => sum + s.confirmedCount + s.waitlistCount,
-            0,
-          );
-          const isCollapsed = !collapsedSlots.has(slotKey);
-
-          return (
-            <section key={slotKey} className="flex flex-col gap-4">
-              <CollapsibleSectionHeader
-                label={`${slotSessions[0].startTime} - ${slotSessions[0].endTime}`}
-                meta={`${pluralize(slotSessions.length, "turma", "turmas")} · ${pluralize(totalInscritos, "inscrito", "inscritos")}`}
-                collapsed={isCollapsed}
-                onToggle={() => toggleSlot(slotKey)}
-              />
-              {!isCollapsed && (
-                <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  {slotSessions.map(session => (
-                    <AdminClassSessionCard
-                      key={session.id}
-                      sessionId={session.id}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          );
-        })}
+        {timeSlots.map(timeSlot => (
+          <AdminTimeSlotSection
+            key={timeSlot.id}
+            timeSlot={timeSlot}
+            collapsed={!expandedSlots.has(timeSlot.id)}
+            onToggle={() => toggleSlot(timeSlot.id)}
+          />
+        ))}
       </div>
 
       {draft && (

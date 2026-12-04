@@ -6,3 +6,5 @@ export { useEnrollStudent } from "./enrollStudent";
 export { useGetGuestEnrollments } from "./getGuestEnrollments";
 export { useGetMyEnrollments } from "./getMyEnrollments";
 export { useRemoveEnrollment } from "./removeEnrollment";
+export { useClaimDeviceGuests } from "./claimDeviceGuests";
+export { useGetDeviceGuests } from "./getDeviceGuests";

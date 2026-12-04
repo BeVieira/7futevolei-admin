@@ -1,5 +1,5 @@
 import { Button, Modal } from "@components";
-import { EnrollmentSummary, enrollmentService } from "@domain";
+import { CLASS_LEVELS, EnrollmentSummary, enrollmentService } from "@domain";
 
 type Props = {
   waitlist: EnrollmentSummary[];
@@ -20,27 +20,36 @@ export function WaitlistModal({
       {!loading && waitlist.length === 0 && (
         <p className="text-sm text-muted">Ninguém na lista de espera.</p>
       )}
-      {!loading && waitlist.length > 0 && (
-        // A ordem importa: é a ordem em que as vagas são oferecidas.
-        <ol className="flex flex-col divide-y divide-rule">
-          {waitlist.map((enrollment, position) => (
-            <li
-              key={enrollment.id}
-              className="flex items-center gap-3 py-2.5 text-sm"
-            >
-              <span className="num w-5 text-right text-muted">
-                {position + 1}.
-              </span>
-              <span className="flex-1 font-medium text-ink">
-                {enrollment.studentName}
-              </span>
-              <span className="text-xs text-muted">
-                {enrollmentService.sideLabel(enrollment.side)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {!loading &&
+        // Uma fila por nível: a vaga que abre numa turma vai pro primeiro da
+        // espera daquele nível (e daquele lado). A ordem é a da fila.
+        CLASS_LEVELS.map(level => {
+          const waiting = waitlist.filter(e => e.classLevel === level);
+          if (waiting.length === 0) return null;
+          return (
+            <div key={level} className="flex flex-col gap-1 pb-2">
+              <p className="text-sm font-semibold text-accent-ink">{level}</p>
+              <ol className="flex flex-col divide-y divide-rule">
+                {waiting.map((enrollment, position) => (
+                  <li
+                    key={enrollment.id}
+                    className="flex items-center gap-3 py-2.5 text-sm"
+                  >
+                    <span className="num w-5 text-right text-muted">
+                      {position + 1}.
+                    </span>
+                    <span className="flex-1 font-medium text-ink">
+                      {enrollment.studentName}
+                    </span>
+                    <span className="text-xs text-muted">
+                      {enrollmentService.sideLabel(enrollment.side)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          );
+        })}
       {onJoinWaitlist && (
         <Button className="mt-4 sm:w-full" onClick={onJoinWaitlist}>
           Entrar na lista de espera

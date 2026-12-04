@@ -3,10 +3,6 @@ import { userApi } from "./api";
 
 const MAX_NAME_LENGTH = 100;
 
-function searchUsers(search: string) {
-  return userApi.searchUsers(search);
-}
-
 function updateMyName(name: string) {
   return userApi.updateMyName(name);
 }
@@ -28,7 +24,6 @@ function initialOf(name: string): string {
 }
 
 export const userService = {
-  searchUsers,
   updateMyName,
   updateMyPreferredSide,
   isValidName,

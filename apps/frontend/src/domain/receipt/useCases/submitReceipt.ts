@@ -4,29 +4,24 @@ import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
 async function submitReceipt(
-  classSessionId: number,
+  timeSlotId: number,
   enrollmentId: number,
   file: File,
 ) {
   try {
-    return await receiptService.submitReceipt(
-      classSessionId,
-      enrollmentId,
-      file,
-    );
+    return await receiptService.submitReceipt(timeSlotId, enrollmentId, file);
   } catch (err) {
     throw toActionError(err, "Erro ao enviar comprovante");
   }
 }
 
-export function useSubmitReceipt(classSessionId: number, enrollmentId: number) {
+export function useSubmitReceipt(timeSlotId: number, enrollmentId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) =>
-      submitReceipt(classSessionId, enrollmentId, file),
+    mutationFn: (file: File) => submitReceipt(timeSlotId, enrollmentId, file),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.classes.detail(classSessionId),
+        queryKey: queryKeys.timeSlots.detail(timeSlotId),
       });
       queryClient.invalidateQueries({
         queryKey: queryKeys.enrollments.mine,

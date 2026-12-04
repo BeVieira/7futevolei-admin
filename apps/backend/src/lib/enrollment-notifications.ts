@@ -15,11 +15,11 @@ import {
 // não configurado) só vira log, a operação de inscrição já foi concluída.
 // Só recebe quem tem `userId`: convidado não tem aparelho inscrito.
 
-type ClassSessionInfo = {
+// O horário da inscrição — a inscrição é no horário, não numa quadra.
+type TimeSlotInfo = {
   date: Date;
   startTime: string;
   endTime: string;
-  classLevel: string;
 };
 
 // Quem recebe: o usuário dono de uma inscrição. O id da inscrição vira o
@@ -41,9 +41,9 @@ export function describeClassDay(date: Date): string {
   return `${WEEKDAYS[date.getUTCDay()]}, ${day}/${month}`;
 }
 
-// "Iniciante de qui, 03/10, às 07:00".
-function describeClassSession(classSession: ClassSessionInfo): string {
-  return `${classSession.classLevel} de ${describeClassDay(classSession.date)}, às ${classSession.startTime}`;
+// "de qui, 03/10, às 07:00".
+function describeTimeSlot(timeSlot: TimeSlotInfo): string {
+  return `de ${describeClassDay(timeSlot.date)}, às ${timeSlot.startTime}`;
 }
 
 // Um aviso por inscrição, com `topic` próprio: se o aparelho estiver offline
@@ -58,9 +58,9 @@ function enrollmentTopic(enrollmentId: number): string {
 
 // Aviso de mudança na inscrição só vale até a aula terminar — depois disso
 // não adianta entregar (o TTL faz o serviço de push descartar sozinho).
-function untilClassEnds(classSession: ClassSessionInfo): PushDeliveryOptions {
+function untilClassEnds(timeSlot: TimeSlotInfo): PushDeliveryOptions {
   const secondsLeft = Math.floor(
-    (computeClassSessionEnd(classSession).getTime() - Date.now()) / 1000,
+    (computeClassSessionEnd(timeSlot).getTime() - Date.now()) / 1000,
   );
   return { TTL: Math.max(secondsLeft, MIN_TTL_SECONDS), urgency: "high" };
 }
@@ -88,75 +88,104 @@ async function notifyRecipients(
 
 // Aviso sobre aula que já terminou (ex: admin limpando turma antiga) não
 // serve pra nada — só confundiria o aluno.
-function isStillRelevant(classSession: ClassSessionInfo): boolean {
-  return !hasClassSessionEnded(classSession);
+function isStillRelevant(timeSlot: TimeSlotInfo): boolean {
+  return !hasClassSessionEnded(timeSlot);
 }
 
 export async function notifyWaitlistPromotion(
-  classSession: ClassSessionInfo,
+  timeSlot: TimeSlotInfo,
   recipients: EnrollmentRecipient[],
 ) {
-  if (recipients.length === 0 || !isStillRelevant(classSession)) return;
+  if (recipients.length === 0 || !isStillRelevant(timeSlot)) return;
 
   await notifyRecipients(
     recipients,
     {
       title: "Você saiu da lista de espera!",
-      body: `Abriu uma vaga e sua inscrição na aula ${describeClassSession(classSession)} está confirmada.`,
+      body: `Abriu uma vaga e sua inscrição na aula ${describeTimeSlot(timeSlot)} está confirmada.`,
       url: "/minhas-aulas",
     },
-    untilClassEnds(classSession),
+    untilClassEnds(timeSlot),
   );
 }
 
 export async function notifyWaitlistDemotion(
-  classSession: ClassSessionInfo,
+  timeSlot: TimeSlotInfo,
   recipients: EnrollmentRecipient[],
 ) {
-  if (recipients.length === 0 || !isStillRelevant(classSession)) return;
+  if (recipients.length === 0 || !isStillRelevant(timeSlot)) return;
 
   await notifyRecipients(
     recipients,
     {
       title: "Você voltou para a lista de espera",
-      body: `A aula ${describeClassSession(classSession)} teve as vagas reduzidas e sua inscrição voltou para a lista de espera.`,
+      body: `A aula ${describeTimeSlot(timeSlot)} teve as vagas reduzidas e sua inscrição voltou para a lista de espera.`,
       url: "/minhas-aulas",
     },
-    untilClassEnds(classSession),
+    untilClassEnds(timeSlot),
   );
 }
 
 export async function notifyEnrollmentRemoved(
-  classSession: ClassSessionInfo,
+  timeSlot: TimeSlotInfo,
   recipient: EnrollmentRecipient,
 ) {
-  if (!isStillRelevant(classSession)) return;
+  if (!isStillRelevant(timeSlot)) return;
 
   await notifyRecipients(
     [recipient],
     {
       title: "Inscrição removida",
-      body: `Sua inscrição na aula ${describeClassSession(classSession)} foi removida pelo professor.`,
+      body: `Sua inscrição na aula ${describeTimeSlot(timeSlot)} foi removida pelo professor.`,
       url: "/",
     },
-    untilClassEnds(classSession),
+    untilClassEnds(timeSlot),
   );
 }
 
-export async function notifyClassSessionDeleted(
-  classSession: ClassSessionInfo,
+export async function notifyTimeSlotDeleted(
+  timeSlot: TimeSlotInfo,
   recipients: EnrollmentRecipient[],
 ) {
-  if (recipients.length === 0 || !isStillRelevant(classSession)) return;
+  if (recipients.length === 0 || !isStillRelevant(timeSlot)) return;
 
   await notifyRecipients(
     recipients,
     {
       title: "Aula cancelada",
-      body: `A aula ${describeClassSession(classSession)} foi cancelada e sua inscrição foi removida.`,
+      body: `A aula ${describeTimeSlot(timeSlot)} foi cancelada e sua inscrição foi removida.`,
       url: "/",
     },
-    untilClassEnds(classSession),
+    untilClassEnds(timeSlot),
+  );
+}
+
+// Quem foi colocado numa quadra na montagem, e o nível dela. Pro aluno a
+// turma é o nível — o número da quadra é coisa do admin.
+export type CourtAssignedRecipient = EnrollmentRecipient & {
+  classLevel: string | null;
+};
+
+export async function notifyCourtAssigned(
+  timeSlot: TimeSlotInfo,
+  recipients: CourtAssignedRecipient[],
+) {
+  if (recipients.length === 0 || !isStillRelevant(timeSlot)) return;
+
+  await Promise.all(
+    recipients.map(({ classLevel, ...recipient }) =>
+      notifyRecipients(
+        [recipient],
+        {
+          title: "Sua turma está definida",
+          body: classLevel
+            ? `Na aula ${describeTimeSlot(timeSlot)} sua turma é ${classLevel}.`
+            : `As turmas da aula ${describeTimeSlot(timeSlot)} foram montadas — veja com quem você vai treinar.`,
+          url: "/minhas-aulas",
+        },
+        untilClassEnds(timeSlot),
+      ),
+    ),
   );
 }
 
@@ -172,12 +201,10 @@ export function receiptReminderDelivery(
   };
 }
 
-export function receiptReminderPayload(
-  classSession: ClassSessionInfo,
-): PushPayload {
+export function receiptReminderPayload(timeSlot: TimeSlotInfo): PushPayload {
   return {
     title: "Envie seu comprovante",
-    body: `A aula ${describeClassSession(classSession)} terminou. Envie o comprovante de pagamento em Minhas aulas.`,
+    body: `A aula ${describeTimeSlot(timeSlot)} terminou. Envie o comprovante de pagamento em Minhas aulas.`,
     url: "/minhas-aulas",
   };
 }

@@ -3,24 +3,27 @@ import { enrollmentService } from "@domain/enrollment/service";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-async function cancelGuestEnrollment(classId: number, cancelToken: string) {
+async function cancelGuestEnrollment(timeSlotId: number, cancelToken: string) {
   try {
-    await enrollmentService.cancelGuestEnrollmentInClass(classId, cancelToken);
+    await enrollmentService.cancelGuestEnrollmentInTimeSlot(
+      timeSlotId,
+      cancelToken,
+    );
   } catch (err) {
     throw toActionError(err, "Erro ao cancelar inscrição");
   }
 }
 
 // Convidado sem conta cancelando com o código guardado neste aparelho.
-export function useCancelGuestEnrollment(classId: number) {
+export function useCancelGuestEnrollment(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (cancelToken: string) =>
-      cancelGuestEnrollment(classId, cancelToken),
+      cancelGuestEnrollment(timeSlotId, cancelToken),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.classes.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
       queryClient.invalidateQueries({
-        queryKey: queryKeys.classes.detail(classId),
+        queryKey: queryKeys.timeSlots.detail(timeSlotId),
       });
       return queryClient.invalidateQueries({
         queryKey: queryKeys.enrollments.guest,
