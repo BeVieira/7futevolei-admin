@@ -85,7 +85,7 @@ export function AdminPage() {
     );
   }
 
-  // O horário novo começa quando o anterior termina (aulas de 1h em
+  // O horário novo começa uma hora depois do anterior (aulas de 1h em
   // sequência: 06:00, 07:00, 08:00...).
   function addBlock() {
     setBlocks(prev => {
