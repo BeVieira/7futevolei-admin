@@ -9,7 +9,6 @@ export { ClassSessionCard } from "./ClassSessionCard";
 export { CourtLevelSelect } from "./CourtLevelSelect";
 export { CollapsibleSectionHeader } from "./CollapsibleSectionHeader";
 export { Layout } from "./Layout";
-export { LevelBadge } from "./LevelBadge";
 export { Modal } from "./Modal";
 export { PasswordInput } from "./PasswordInput";
 export { PushInstallInstructions } from "./PushInstallInstructions";

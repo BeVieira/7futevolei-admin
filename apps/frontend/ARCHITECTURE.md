@@ -747,8 +747,7 @@ carrega.
   classifica quem aguarda nível com `useSetStudentLevel` (o backend coloca
   a pessoa na turma; o hook recarrega os horários).
 - **Visão do admin:** as telas do admin usam `useGetTimeSlotAdminDetailById`
-  (rota `/:id/admin`, com `userId`, nível, quadra e comprovante —
-  `LevelBadge` marca o nível); a pública usa `useGetTimeSlotById` (só nome e
+  (rota `/:id/admin`, com `userId`, nível, quadra e comprovante); a pública usa `useGetTimeSlotById` (só nome e
   lado). A aba "Alunos" (`/admin/alunos`) lista as contas (`useGetStudents`)
   pra classificar o nível.
 

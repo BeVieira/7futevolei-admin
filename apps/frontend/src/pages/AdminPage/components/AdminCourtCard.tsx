@@ -3,7 +3,6 @@ import {
   Button,
   ClassSessionCard,
   CourtLevelSelect,
-  LevelBadge,
 } from "@components";
 import { PeopleIcon } from "@assets";
 import {
@@ -288,7 +287,6 @@ export function EnrollmentLabel({
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
       <span className="font-medium text-ink">{enrollment.studentName}</span>
-      <LevelBadge level={enrollment.level} />
       <span className="text-xs text-muted">
         {enrollmentService.sideLabel(enrollment.side)}
       </span>

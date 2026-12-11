@@ -5,7 +5,6 @@ import {
   Button,
   ClassSessionCard,
   CourtLevelSelect,
-  LevelBadge,
 } from "@components";
 import { PeopleIcon } from "@assets";
 import {
@@ -232,7 +231,6 @@ function DraftEnrolleeList({
               <span className="font-medium text-ink">
                 {aulaService.draftEnrolleeName(enrollee)}
               </span>
-              <LevelBadge level={aulaService.draftEnrolleeLevel(enrollee)} />
               <span className="text-xs text-muted">
                 {enrollmentService.sideLabel(enrollee.side)}
               </span>

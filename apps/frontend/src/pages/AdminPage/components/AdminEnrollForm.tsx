@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Avatar, Button, LevelBadge } from "@components";
+import { Avatar, Button } from "@components";
 import {
   AdminEnrollee,
   CLASS_LEVELS,
@@ -122,7 +122,6 @@ export function AdminEnrollForm({
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-1.5">
                 <span className="truncate font-medium">{selected.name}</span>
-                <LevelBadge level={selected.level} />
               </span>
               {selected.side ? (
                 <span className="text-xs text-muted">
@@ -271,7 +270,6 @@ export function AdminEnrollForm({
                         </span>
                       )}
                     </span>
-                    <LevelBadge level={student.level} />
                   </button>
                 </li>
               ))}

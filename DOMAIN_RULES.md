@@ -201,9 +201,8 @@ próprio nível no perfil.
     continua na lista atual até trocar de filtro/busca, pra conferir e
     corrigir um toque errado;
   - no **card do horário**, na seção **"Aguardando nível"** (ver abaixo).
-- **Onde o admin vê:** cada inscrito, nos horários, no rascunho e na busca
-  de inscrever, aparece com a etiqueta do nível (ou "sem nível", em
-  destaque de aviso).
+- **Onde o admin vê:** o nível de cada pessoa fica na aba "Alunos". Nos
+  horários, no rascunho e na busca de inscrever não há etiqueta de nível.
 - **Mudar o nível de alguém** só vale pras **próximas** inscrições: quem já
   está numa turma ou na espera continua onde está.
 
