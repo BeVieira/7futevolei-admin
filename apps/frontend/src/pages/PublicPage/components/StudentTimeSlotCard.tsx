@@ -217,18 +217,6 @@ export function StudentTimeSlotCard({
           </>
         }
       >
-        <CourtLineups
-          timeSlot={timeSlot}
-          myCourtId={myEnrollment?.court?.id ?? null}
-        />
-
-        {timeSlot.awaiting.length > 0 && (
-          <p className="text-xs text-muted">
-            Aguardando o professor definir o nível:{" "}
-            <span className="text-ink">{timeSlot.awaiting.join(", ")}</span>
-          </p>
-        )}
-
         {actionError && (
           <p className="text-sm text-negative">{actionError.message}</p>
         )}
@@ -339,6 +327,18 @@ export function StudentTimeSlotCard({
               </p>
             )}
           </div>
+        )}
+
+        <CourtLineups
+          timeSlot={timeSlot}
+          myCourtId={myEnrollment?.court?.id ?? null}
+        />
+
+        {timeSlot.awaiting.length > 0 && (
+          <p className="text-xs text-muted">
+            Aguardando o professor definir o nível:{" "}
+            <span className="text-ink">{timeSlot.awaiting.join(", ")}</span>
+          </p>
         )}
       </ClassSessionCard>
     </div>
