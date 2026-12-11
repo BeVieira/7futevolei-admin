@@ -41,6 +41,9 @@ export function useSetStudentLevel() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.students.all });
+      // O admin pode ter classificado a própria conta: `me.level` é o que o
+      // card da aula usa pra liberar ou bloquear a inscrição.
+      queryClient.invalidateQueries({ queryKey: queryKeys.auth.me });
       queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
       queryClient.invalidateQueries({
         queryKey: queryKeys.timeSlots.allDetails,
