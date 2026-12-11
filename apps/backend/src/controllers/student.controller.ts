@@ -10,6 +10,7 @@ import {
   routeAwaitingEnrollments,
 } from "../lib/enrollment-service";
 import {
+  createGuestSchema,
   listStudentsQuerySchema,
   setStudentLevelSchema,
 } from "../schemas/student.schema";
@@ -92,6 +93,33 @@ export async function listStudents(req: Request, res: Response) {
       };
     }),
   );
+}
+
+// Admin cadastra um convidado (conta sem login; o `name` é um apelido). A
+// resposta tem o formato de um item de `listStudents`, pra tela já poder
+// selecioná-lo pra inscrever.
+export async function createGuest(req: Request, res: Response) {
+  const result = createGuestSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  const { name, side, level } = result.data;
+  const user = await prisma.user.create({
+    data: { name, preferredSide: side, level, isGuest: true },
+  });
+
+  res.status(201).json({
+    id: user.id,
+    name: user.name,
+    photoUrl: null,
+    side,
+    level,
+    phone: null,
+    lastEnrolledAt: null,
+  });
 }
 
 function parseId(value: string): number | null {

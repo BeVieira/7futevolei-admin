@@ -1,5 +1,6 @@
 import { CLASS_LEVELS, ClassLevel } from "@domain/aula/types";
 import { studentApi } from "./api";
+import { Side } from "@domain/enrollment/types";
 import { Student, StudentLevelFilter } from "./types";
 
 function listStudents(search?: string) {
@@ -11,6 +12,14 @@ function setStudentLevel(
   level: ClassLevel | null,
 ) {
   return studentApi.setStudentLevel(student, level);
+}
+
+function createGuest(guest: {
+  name: string;
+  side: Side;
+  level: ClassLevel | null;
+}) {
+  return studentApi.createGuest(guest);
 }
 
 function matchesLevelFilter(
@@ -71,6 +80,7 @@ function studentLevelLabel(level: ClassLevel | null): string {
 export const studentService = {
   listStudents,
   setStudentLevel,
+  createGuest,
   matchesLevelFilter,
   countByLevelFilter,
   sortForLevelFilter,

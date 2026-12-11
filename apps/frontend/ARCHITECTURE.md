@@ -278,6 +278,7 @@ src/domain/
     service.ts             # + puras: filtros/contagem por nível, busca por nome sem acento
     useCases/
       getStudents.ts         # useGetStudents (lista inteira — tela "Alunos")
+      createGuest.ts         # useCreateGuest (admin cadastra convidado: conta sem login, só apelido)
       searchStudents.ts      # useSearchStudents (busca de inscrever, a partir de 2 letras)
       setStudentLevel.ts     # useSetStudentLevel (atualização otimista; volta se der erro)
 

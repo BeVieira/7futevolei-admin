@@ -102,7 +102,8 @@ model User {
   id                   Int                @id @default(autoincrement())
   // Conta Google (googleId + e-mail) ou conta por celular+senha (phoneHash +
   // passwordHash): ao menos uma das duas existe (CHECK na migration
-  // `phone_login`). Conta por celular nunca tem e-mail, então é sempre STUDENT.
+  // `phone_login`), salvo o convidado (`isGuest`, sem credencial nenhuma).
+  // Conta por celular nunca tem e-mail, então é sempre STUDENT.
   googleId             String?            @unique
   // O e-mail em texto não fica no banco (ver lib/email-crypto.ts):
   // `emailHash` (HMAC) é pra comparar/buscar, `emailEncrypted` (AES-GCM) é
@@ -135,6 +136,10 @@ model User {
   // Nível dado pelo admin (Iniciante/Intermediário/Avançado); nulo = ainda
   // não classificado. O próprio aluno vê no perfil.
   level                String?
+  // Convidado: pessoa com acordo com o CT que não usa o sistema. Conta criada
+  // só pelo admin (o `name` é um apelido), sem nenhuma credencial (CHECK na
+  // migration `guest_accounts`), então não loga, não recebe aviso nem cobrança.
+  isGuest              Boolean            @default(false)
   sessions             Session[]
   enrollments          Enrollment[]
   pushSubscriptions    PushSubscription[]

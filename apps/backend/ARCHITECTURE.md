@@ -594,3 +594,15 @@ disparo fica configurado num lugar visível, fora do código.
 Um job novo (ex: lembrete de trava de lista) segue o mesmo formato: função
 em `lib/` com marcação idempotente própria, rota em `job.routes.ts` atrás de
 `requireCronSecret`, e um novo horário no cron externo.
+
+### Migração `20261214120000_guest_accounts`
+
+Adiciona `User.isGuest` (convidado: conta sem credencial, criada só pelo
+admin, ver "Convidado" no `DOMAIN_RULES.md`). Troca o CHECK
+`User_login_method_check` pra também aceitar `isGuest` e cria
+`User_guest_no_credentials_check` (convidado nunca tem `googleId`, e-mail,
+celular ou senha). Convidados criados à mão antes dela, com um `googleId`
+`guest-...` fictício, viram convidados de verdade (`googleId` nulo).
+`POST /api/students/guest` (admin) cria; o lembrete de cobrança
+(`receipt-reminders.ts`) ignora quem é `isGuest`. Teste:
+`src/scripts/test-guest.ts`.

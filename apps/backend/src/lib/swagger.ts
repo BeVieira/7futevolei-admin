@@ -402,6 +402,25 @@ const options: swaggerJsdoc.Options = {
             },
           },
         },
+        CreateGuestInput: {
+          type: "object",
+          required: ["name", "side"],
+          properties: {
+            name: {
+              type: "string",
+              minLength: 1,
+              maxLength: 100,
+              description: "Apelido do convidado.",
+            },
+            side: { type: "string", enum: ["LEFT", "RIGHT"] },
+            level: {
+              type: "string",
+              nullable: true,
+              enum: ["Iniciante", "Intermediário", "Avançado"],
+              description: "Opcional; sem nível, a inscrição aguarda classificação.",
+            },
+          },
+        },
         SetLevelInput: {
           type: "object",
           required: ["level"],

@@ -225,7 +225,7 @@ function serializeEnrollmentForPublic(e: EnrollmentWithNames) {
 }
 
 type AdminEnrollmentRow = Enrollment & {
-  user: { name: string; level: string | null };
+  user: { name: string; level: string | null; isGuest: boolean };
   receipt: Receipt | null;
 };
 
@@ -236,6 +236,7 @@ function serializeEnrollmentForAdmin(e: AdminEnrollmentRow) {
     ...serializeEnrollmentForPublic(e),
     userId: e.userId,
     level: e.user.level,
+    isGuest: e.user.isGuest,
     courtId: e.courtId,
     receipt: e.receipt
       ? {
@@ -405,7 +406,7 @@ export async function getTimeSlotAdminDetail(req: Request, res: Response) {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               include: {
                 receipt: true,
-                user: { select: { name: true, level: true } },
+                user: { select: { name: true, level: true, isGuest: true } },
               },
             },
           },

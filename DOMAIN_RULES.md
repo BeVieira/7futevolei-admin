@@ -18,7 +18,8 @@ onde/como está implementado. Para a organização do código em si, veja
   admin e, conforme o caso, e-mail/foto do Google ou celular. Ver
   "Autenticação e identificação" e "Níveis".
 - **`Enrollment`** (inscrição): num horário, sempre de um **usuário**
-  (`userId`, não nulo) — não existe inscrição sem conta. Mais um lado da
+  (`userId`, não nulo) — não existe inscrição sem conta (o convidado também
+  é uma conta, ver "Convidado"). Mais um lado da
   quadra (`LEFT`/`RIGHT`), um status (`CONFIRMED` numa turma, `WAITLISTED` na
   espera de um nível, ou `AWAITING_LEVEL` sem nível ainda), o nível da turma
   em que entrou (`classLevel`) e a turma (`courtId`, só confirmado). Um
@@ -96,15 +97,34 @@ faz upsert do `User` pelo id da conta Google:
   admin, logado como aluno, voltam pra tela inicial.
 - **Só admin:** criar/editar/excluir horário e turma, remover inscrição,
   inscrever alguém (um usuário cadastrado, escolhido por busca de nome,
-  e-mail ou celular completos), dar o nível de cada aluno, ver os
-  comprovantes e o nível nos horários, e aprovar/negar comprovante. Quem não
-  tem conta não é inscrito: precisa se cadastrar. Sem sessão `401`; com
-  sessão de aluno `403`.
+  e-mail ou celular completos), cadastrar um convidado, dar o nível de cada
+  aluno, ver os comprovantes e o nível nos horários, e aprovar/negar
+  comprovante. Quem não tem conta e não é convidado não é inscrito: precisa
+  se cadastrar. Sem sessão `401`; com sessão de aluno `403`.
 
-**Sem convidado:** o convidado (inscrição só com nome, sem conta) foi
-removido — a migration `remove_guest_enrollments` apagou as inscrições de
-convidado que existiam e tornou `Enrollment.userId` obrigatório. O histórico de inscrições de convidado foi apagado junto (decisão da
-organização), e a tabela `Guest` da `feat/level-based-classes` também.
+**Convidado:** a inscrição só com nome, sem conta, foi removida — a migration
+`remove_guest_enrollments` apagou as que existiam e tornou
+`Enrollment.userId` obrigatório (o histórico foi apagado junto, decisão da
+organização, e a tabela `Guest` também). O que existe hoje é outra coisa:
+o **convidado** é quem tem acordo com o CT (como um investidor ou
+patrocinador) e participa de vez em quando **sem usar o sistema**.
+
+- É uma conta (`User.isGuest`) criada **só pelo admin**, no formulário de
+  inscrever aluno ("Cadastrar convidado", quando a busca não acha ou acha
+  um homônimo): apelido (o `name`, nada de nome completo ou documento), lado
+  e nível opcional. Persiste: aparece na busca e na aba Alunos, e o admin
+  reaproveita nas semanas seguintes.
+- **Nunca tem credencial** (CHECK no banco): sem Google, e-mail, celular ou
+  senha. Não loga, não tem sessão nem aparelho, então não recebe aviso de
+  turma aberta, de lista de espera ou de cobrança. Cadastro, exclusão de
+  conta e política de privacidade não se aplicam a ele.
+- **Entra nas turmas como qualquer aluno**: lado, nível (sem nível fica
+  "aguardando nível"), fila FIFO e lista de espera valem igual.
+- **Fora da cobrança**: não paga pelo app, então não entra no lembrete de
+  comprovante nem na lista de comprovantes do admin.
+- v1 só **cria**. Editar apelido, apagar ou transformar em conta de verdade
+  não existe ainda (por ora, por SQL). Dois convidados com o mesmo apelido são
+  aceitos.
 
 **Nome exibido = `User.name` atual** (join, não cópia): trocar o nome no
 perfil muda o nome em todas as listas, inclusive em aulas passadas. O nível
@@ -445,7 +465,7 @@ inscrição/remoção — o aviso é "melhor esforço".
 ## Instalar o app
 
 O convite "crie sua conta e instale o app" que aparecia depois da
-auto-inscrição de convidado saiu junto com o convidado (ver "Sem convidado"). Hoje o jeito de
+auto-inscrição de convidado saiu junto com o convidado antigo (ver "Convidado"). Hoje o jeito de
 instalar o app está no aviso de notificações (iPhone) e no código
 `installService`; um convite novo de instalação (por exemplo depois do
 cadastro) ainda não foi desenhado.

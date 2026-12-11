@@ -21,6 +21,8 @@ export type EnrollmentSummary = {
 export type AdminEnrollmentSummary = EnrollmentSummary & {
   userId: number;
   level: ClassLevel | null;
+  // Convidado não paga pelo app: fica fora da cobrança.
+  isGuest: boolean;
   courtId: number | null;
   receipt: ReceiptSummary | null;
 };

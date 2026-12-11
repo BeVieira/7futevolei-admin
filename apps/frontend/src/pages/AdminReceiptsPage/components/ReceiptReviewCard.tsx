@@ -37,7 +37,7 @@ export function ReceiptReviewCard({ timeSlotId }: Props) {
   const entries: EntryWithListLabel[] = [
     ...detail.confirmed.map(e => ({ ...e, listLabel: "Confirmado" })),
     ...detail.waitlist.map(e => ({ ...e, listLabel: "Lista de espera" })),
-  ];
+  ].filter(e => !e.isGuest);
   const approvedCount = entries.filter(
     e => e.receipt?.status === "APPROVED",
   ).length;

@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAdmin } from "../lib/requireAuth";
-import { listStudents, setUserLevel } from "../controllers/student.controller";
+import {
+  createGuest,
+  listStudents,
+  setUserLevel,
+} from "../controllers/student.controller";
 
 // Alunos do admin: contas, com o nível de cada um.
 export const studentRouter = Router();
@@ -38,6 +42,40 @@ export const studentRouter = Router();
  *         description: Usuário logado não é admin
  */
 studentRouter.get("/", requireAdmin, asyncHandler(listStudents));
+
+/**
+ * @openapi
+ * /api/students/guest:
+ *   post:
+ *     summary: Cadastra um convidado (conta sem login, criada só pelo admin)
+ *     description: >
+ *       Convidado é quem tem acordo com o CT e não usa o sistema. O `name` é um
+ *       apelido; a conta não tem credencial, não recebe aviso e não entra na
+ *       cobrança.
+ *     tags: [Students]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: "#/components/schemas/CreateGuestInput"
+ *     responses:
+ *       201:
+ *         description: Convidado criado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: "#/components/schemas/Student"
+ *       400:
+ *         description: Apelido vazio ou longo demais, lado ou nível inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Usuário logado não é admin
+ */
+studentRouter.post("/guest", requireAdmin, asyncHandler(createGuest));
 
 /**
  * @openapi

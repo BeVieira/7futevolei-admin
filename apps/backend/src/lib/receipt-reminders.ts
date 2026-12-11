@@ -57,6 +57,8 @@ export async function sendReceiptReminders(
       status: "CONFIRMED",
       receipt: { is: null },
       receiptReminderSentAt: null,
+      // Convidado não paga pelo app: não entra na cobrança.
+      user: { isGuest: false },
       timeSlot: {
         date: {
           gte: new Date(windowStart.getTime() - 2 * MS_PER_DAY),
