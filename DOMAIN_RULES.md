@@ -498,6 +498,10 @@ pessoal, porque as inscrições de aulas passadas dependem dela.
   cria uma conta nova, sem ligação com a antiga. A busca do admin não mostra
   contas excluídas.
 
+**Aba Senhas do admin:** busca só contas por celular + senha (por pedaço do
+nome ou pelo celular inteiro). Conta Google não aparece (não tem senha pra
+redefinir) nem convidado, e não há previsão de mesclar os dois tipos de conta.
+
 **Retenção** (`POST /api/jobs/retention`, cron externo, uma vez por dia):
 
 - **Comprovantes** (arquivo + registro) de aulas com mais de

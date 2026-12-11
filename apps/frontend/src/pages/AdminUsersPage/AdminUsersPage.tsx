@@ -5,7 +5,7 @@ import type { UserSearchResult } from "@domain";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-// Alunos que só têm conta por celular não têm "esqueci a senha" por e-mail:
+// Contas por celular não têm "esqueci a senha" por e-mail:
 // o aluno avisa a organização e o admin redefine aqui. A senha provisória
 // aparece uma única vez; o aluno é obrigado a trocá-la ao entrar.
 export function AdminUsersPage() {
@@ -38,7 +38,7 @@ export function AdminUsersPage() {
           id="users-search"
           value={searchInput}
           onChange={e => setSearchInput(e.target.value)}
-          placeholder="Nome, e-mail completo ou celular completo"
+          placeholder="Nome ou celular completo"
           className="field text-base"
         />
       </div>
@@ -76,7 +76,7 @@ function UserRow({ user }: { user: UserSearchResult }) {
               {user.name}
             </span>
             <span className="text-xs text-muted">
-              {user.phone ?? "Conta Google"}
+              {user.phone}
             </span>
           </div>
         </div>

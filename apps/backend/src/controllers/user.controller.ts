@@ -6,7 +6,6 @@ import {
   adminResetPassword,
   toUserProfile,
 } from "../lib/auth-service";
-import { hashEmail } from "../lib/email-crypto";
 import { maskPhone, normalizeBrazilianMobile } from "../lib/phone";
 import { decryptPhone, hashPhone } from "../lib/phone-crypto";
 import {
@@ -31,13 +30,12 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[!%_]/g, char => `!${char}`);
 }
 
-// Admin escolhendo um usuário cadastrado pra inscrever numa turma: busca
-// por pedaço do nome, sem diferenciar maiúsculas, ou pelo e-mail **inteiro**
-// — o banco só tem o hash do e-mail (ver email-crypto.ts), então não dá pra
-// buscar pedaço dele. Até 20 resultados (`LIMIT` literal): a tela mostra
-// uma lista curta pra escolher, e quem não aparece é só digitar mais do
-// nome. SQL cru (em
-// vez do `contains` do Prisma) pra controlar o escape dos curingas do LIKE
+// Aba "Senhas" do admin: só contas por celular + senha (as que têm senha pra
+// redefinir; conta Google não tem e convidado não tem login). Busca por pedaço
+// do nome, sem diferenciar maiúsculas, ou pelo celular **inteiro**, em
+// qualquer máscara. Até 20 resultados (`LIMIT` literal): a tela mostra uma
+// lista curta, e quem não aparece é só digitar mais do nome. SQL cru (em vez
+// do `contains` do Prisma) pra controlar o escape dos curingas do LIKE
 // explicitamente, sem depender de como o Prisma trata `%`/`_` no termo.
 export async function searchUsers(req: Request, res: Response) {
   const result = searchUsersQuerySchema.safeParse(req.query);
@@ -49,21 +47,20 @@ export async function searchUsers(req: Request, res: Response) {
 
   const search = result.data.search;
   const pattern = search ? `%${escapeLikePattern(search)}%` : null;
-  const emailHash = search?.includes("@") ? hashEmail(search) : null;
   // Só tenta como celular o que não tem letra (nome com dígitos não vira
   // busca por número). Qualquer máscara serve.
   const phone =
-    search && !/[a-z@]/i.test(search) ? normalizeBrazilianMobile(search) : null;
+    search && !/[a-z]/i.test(search) ? normalizeBrazilianMobile(search) : null;
   const phoneHash = phone ? hashPhone(phone) : null;
 
   const rows = await prisma.$queryRaw<UserSearchRow[]>`
     SELECT "id", "name", "photoUrl", "preferredSide", "phoneEncrypted"
     FROM "User"
     WHERE "deletedAt" IS NULL
+      AND "passwordHash" IS NOT NULL
       AND (
         ${pattern}::text IS NULL
         OR "name" ILIKE ${pattern} ESCAPE '!'
-        OR "emailHash" = ${emailHash}
         OR "phoneHash" = ${phoneHash}
       )
     ORDER BY "name" ASC

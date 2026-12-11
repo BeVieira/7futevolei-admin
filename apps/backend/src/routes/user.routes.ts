@@ -13,7 +13,7 @@ export const userRouter = Router();
  * @openapi
  * /api/users:
  *   get:
- *     summary: Busca usuários cadastrados por nome ou e-mail exato (admin escolhendo quem inscrever)
+ *     summary: Busca contas por celular + senha por nome ou celular completo (aba Senhas do admin)
  *     tags: [Users]
  *     security:
  *       - cookieAuth: []
@@ -23,7 +23,7 @@ export const userRouter = Router();
  *         required: false
  *         schema:
  *           type: string
- *         description: Pedaço do nome ou o e-mail inteiro (sem diferenciar maiúsculas; o banco só guarda o hash do e-mail, então pedaço de e-mail não acha). Vazio lista os primeiros em ordem alfabética.
+ *         description: Pedaço do nome ou o celular inteiro (sem diferenciar maiúsculas; o banco só guarda o hash do celular, então pedaço de número não acha). Só contas com senha. Vazio lista as primeiras em ordem alfabética.
  *     responses:
  *       200:
  *         description: Até 20 usuários, em ordem alfabética

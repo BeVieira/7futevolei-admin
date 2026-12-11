@@ -16,8 +16,8 @@ export const userIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
-// Busca do admin ao escolher quem inscrever. Vazio lista os primeiros por
-// ordem alfabética.
+// Busca da aba "Senhas" do admin (contas por celular). Vazio lista as
+// primeiras por ordem alfabética.
 export const searchUsersQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
 });
