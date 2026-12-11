@@ -13,7 +13,6 @@ import {
 // best-effort: chamados **depois** da transação commitar e sem `await` pelo
 // chamador (`void notifyX(...)`), nunca rejeitam — falha de push (ou push
 // não configurado) só vira log, a operação de inscrição já foi concluída.
-// Só recebe quem tem `userId`: convidado não tem aparelho inscrito.
 
 type ClassSessionInfo = {
   date: Date;

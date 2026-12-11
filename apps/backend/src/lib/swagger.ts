@@ -58,16 +58,12 @@ const options: swaggerJsdoc.Options = {
           properties: {
             id: { type: "integer", example: 1 },
             classSessionId: { type: "integer", example: 1 },
-            userId: {
-              type: "integer",
-              nullable: true,
-              description: "Null quando é um convidado inscrito pelo admin.",
-            },
+            userId: { type: "integer" },
             studentName: {
               type: "string",
               example: "Maria Silva",
               description:
-                "Nome exibido: o nome atual do usuário, ou o nome do convidado.",
+                "Nome exibido: o nome atual do usuário.",
             },
             side: {
               type: "string",
@@ -104,7 +100,7 @@ const options: swaggerJsdoc.Options = {
         },
         AdminEnrollment: {
           description:
-            "Inscrição no detalhe do admin: a visão pública mais userId (null = convidado) e o comprovante.",
+            "Inscrição no detalhe do admin: a visão pública mais userId e o comprovante.",
           allOf: [
             { $ref: "#/components/schemas/PublicEnrollment" },
             {
@@ -224,10 +220,7 @@ const options: swaggerJsdoc.Options = {
                     example: [
                       {
                         classLevel: "Iniciante",
-                        enrollees: [
-                          { userId: 12 },
-                          { guestName: "João", side: "LEFT" },
-                        ],
+                        enrollees: [{ userId: 12 }, { userId: 15 }],
                       },
                       { classLevel: "Avançado", enrollees: [] },
                     ],
@@ -242,41 +235,10 @@ const options: swaggerJsdoc.Options = {
         AdminEnrollInput: {
           type: "object",
           description:
-            "Exatamente um entre userId (usuário cadastrado, entra no lado preferido do perfil) e guestName (convidado só pelo nome, com side obrigatório).",
+            "Usuário cadastrado a inscrever; entra no lado preferido do perfil dele.",
+          required: ["userId"],
           properties: {
-            side: {
-              type: "string",
-              enum: ["LEFT", "RIGHT"],
-              description:
-                "Lado da quadra — só com guestName (e obrigatório nesse caso).",
-            },
             userId: { type: "integer", example: 1 },
-            guestName: { type: "string", example: "Maria Silva" },
-          },
-        },
-        GuestEnrollInput: {
-          type: "object",
-          required: ["guestName", "side"],
-          properties: {
-            guestName: { type: "string", example: "Maria Silva" },
-            side: { type: "string", enum: ["LEFT", "RIGHT"] },
-          },
-        },
-        GuestEnrollment: {
-          type: "object",
-          properties: {
-            cancelToken: { type: "string" },
-            classSessionId: { type: "integer", example: 1 },
-            enrollment: {
-              type: "object",
-              properties: {
-                id: { type: "integer", example: 1 },
-                studentName: { type: "string", example: "Maria Silva" },
-                side: { type: "string", enum: ["LEFT", "RIGHT"] },
-                status: { type: "string", enum: ["CONFIRMED", "WAITLISTED"] },
-                createdAt: { type: "string", format: "date-time" },
-              },
-            },
           },
         },
         UserProfile: {

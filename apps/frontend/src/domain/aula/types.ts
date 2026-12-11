@@ -62,9 +62,12 @@ export type ClassOpeningNotification = {
 // nem os inscritos até "Postar turmas". O usuário cadastrado guarda nome,
 // foto e lado só pra exibir no rascunho — ao postar, vai só o `userId` e o
 // backend usa o lado atual do perfil.
-export type ClassDraftEnrollee =
-  | { userId: number; name: string; photoUrl: string | null; side: Side }
-  | { guestName: string; side: Side };
+export type ClassDraftEnrollee = {
+  userId: number;
+  name: string;
+  photoUrl: string | null;
+  side: Side;
+};
 
 // Uma turma do rascunho (uma quadra de um horário). `id` só identifica a
 // turma dentro do rascunho (chave do React, alvo de remover/inscrever).

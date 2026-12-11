@@ -22,29 +22,17 @@ export const updateClassSessionSchema = z
     },
   );
 
-const sideSchema = z.enum(["LEFT", "RIGHT"]);
 
 // Aluno se inscrevendo não manda corpo: quem é vem da sessão e o lado vem
 // do perfil (`User.preferredSide`).
 
-// Admin inscrevendo: um usuário cadastrado (`userId`, entra no lado do
-// perfil dele) ou um convidado só pelo nome (`guestName`, com o lado
-// escolhido na hora) — exatamente um dos dois. `.strict()` faz o
-// payload com os dois campos falhar nos dois ramos (sem ele, o primeiro
-// ramo aceitaria e descartaria o `guestName` em silêncio).
-export const adminEnrollSchema = z.union([
-  z
-    .object({
-      userId: z.number().int().positive(),
-    })
-    .strict(),
-  z
-    .object({
-      side: sideSchema,
-      guestName: z.string().trim().min(1).max(100),
-    })
-    .strict(),
-]);
+// Admin inscrevendo um usuário cadastrado (`userId`, entra no lado do perfil
+// dele). Não existe inscrição sem conta.
+export const adminEnrollSchema = z
+  .object({
+    userId: z.number().int().positive(),
+  })
+  .strict();
 
 // Postar o rascunho de um dia: cada horário tem uma turma por quadra
 // (`courts`), e cada turma já pode vir com as inscrições que o admin montou
@@ -64,27 +52,6 @@ export const bulkCreateSchema = z.object({
   date: z.coerce.date(),
   timeSlots: z.array(timeSlotSchema).min(1),
   lockAt: z.string().regex(timeRegex, "Expected HH:MM format").optional(),
-});
-
-// Convidado se inscrevendo sozinho, sem conta: nome digitado e o lado.
-export const guestEnrollSchema = z
-  .object({
-    side: sideSchema,
-    guestName: z.string().trim().min(1).max(100),
-  })
-  .strict();
-
-// Código de cancelamento devolvido na inscrição do convidado.
-const guestCancelTokenSchema = z.string().min(1).max(100);
-
-export const guestCancelSchema = z.object({
-  cancelToken: guestCancelTokenSchema,
-});
-
-// O aparelho pergunta pelas inscrições cujos códigos guardou; o limite só
-// segura um payload absurdo (o front guarda bem menos que isso).
-export const guestLookupSchema = z.object({
-  cancelTokens: z.array(guestCancelTokenSchema).max(100),
 });
 
 // Admin disparando o aviso "turmas abertas" do dia `date`. `force` confirma

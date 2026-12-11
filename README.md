@@ -127,7 +127,7 @@ acessa o ambiente local (banco de dev incluído).
 - Criar as turmas de um dia como **rascunho**: um ou mais horários, cada
   um com uma ou mais quadras (até 8), cada quadra com seu próprio nível.
   O rascunho fica só no navegador do admin, que já pode inscrever alunos
-  e convidados nele; "Postar turmas" publica turmas e inscrições de uma
+  cadastrados nele; "Postar turmas" publica turmas e inscrições de uma
   vez (ver `DOMAIN_RULES.md`).
 - Definir um horário de trava de lista (opcional) no rascunho — vale
   para todas as turmas dele.

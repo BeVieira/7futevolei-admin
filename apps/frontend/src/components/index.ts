@@ -7,7 +7,6 @@ export { Card } from "./Card";
 export { DatePickerButton } from "./DatePickerButton";
 export { ClassSessionCard } from "./ClassSessionCard";
 export { CollapsibleSectionHeader } from "./CollapsibleSectionHeader";
-export { GuestBadge } from "./GuestBadge";
 export { Layout } from "./Layout";
 export { Modal } from "./Modal";
 export { PushInstallInstructions } from "./PushInstallInstructions";

@@ -237,7 +237,7 @@ como o Prisma trata curingas no termo.
 
 `GET /api/class-sessions/:id` é público e devolve só nome e lado de cada
 inscrição. O admin usa `GET /api/class-sessions/:id/admin`
-(`requireAdmin`), que acrescenta `userId` (null = convidado) e o
+(`requireAdmin`), que acrescenta `userId` e o
 comprovante. Foi uma rota própria, e não a rota pública lendo a sessão de
 forma opcional, porque o cookie do access token expira junto com o token
 (5 min): depois disso o navegador simplesmente não manda cookie nenhum, a
@@ -404,7 +404,7 @@ return counters;
 As funções `notifyX` são best-effort: nunca rejeitam (erro vira log, push
 não configurado é ignorado) e o chamador não espera por elas (`void`) — a
 resposta HTTP da inscrição não fica presa ao serviço de push nem falha por
-causa dele. Só `userId` entra (convidado não tem aparelho), e aula que já
+causa dele. O dono da inscrição (`userId`) recebe, e aula que já
 terminou não gera aviso. Um caminho novo que mude status de inscrição
 (promoção, remoção) deve seguir esse mesmo formato.
 

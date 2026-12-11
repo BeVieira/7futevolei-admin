@@ -153,7 +153,19 @@ function readClassDraft(): ClassDraft | null {
           Array.isArray(slot?.courts) &&
           slot.courts.every(court => Array.isArray(court?.enrollees)),
       );
-    return isValid ? draft : null;
+    if (!isValid) return null;
+    // Rascunho salvo antes do fim do convidado: inscrição só pelo nome
+    // (sem `userId`) não existe mais, sai do rascunho.
+    return {
+      ...draft,
+      timeSlots: draft.timeSlots.map(slot => ({
+        ...slot,
+        courts: slot.courts.map(court => ({
+          ...court,
+          enrollees: court.enrollees.filter(e => "userId" in e),
+        })),
+      })),
+    };
   } catch {
     return null;
   }
@@ -266,11 +278,11 @@ function addCourtToDraft(
 }
 
 function isUserInDraftCourt(court: ClassDraftCourt, userId: number): boolean {
-  return court.enrollees.some(e => "userId" in e && e.userId === userId);
+  return court.enrollees.some(e => e.userId === userId);
 }
 
 function draftEnrolleeName(enrollee: ClassDraftEnrollee): string {
-  return "userId" in enrollee ? enrollee.name : enrollee.guestName;
+  return enrollee.name;
 }
 
 // Mesma regra do backend ao postar: na ordem do rascunho, confirmado até
@@ -309,11 +321,7 @@ function buildCreateClassesInput(draft: ClassDraft): CreateClassesForDayInput {
       startTime: slot.startTime,
       courts: slot.courts.map(court => ({
         classLevel: court.classLevel,
-        enrollees: court.enrollees.map(e =>
-          "userId" in e
-            ? { userId: e.userId }
-            : { guestName: e.guestName, side: e.side },
-        ),
+        enrollees: court.enrollees.map(e => ({ userId: e.userId })),
       })),
     })),
   };

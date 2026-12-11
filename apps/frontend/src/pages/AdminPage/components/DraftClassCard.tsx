@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AdminEnrollChoice, AdminEnrollForm } from "./AdminEnrollForm";
-import { Avatar, Button, ClassSessionCard, GuestBadge } from "@components";
+import { Avatar, Button, ClassSessionCard } from "@components";
 import { PeopleIcon } from "@assets";
 import {
   ClassDraftCourt,
@@ -32,30 +32,24 @@ export function DraftClassCard({
   const [enrollError, setEnrollError] = useState<string | null>(null);
 
   const { capacity, confirmed, waitlist } = aulaService.previewDraftCourt(court);
-  const sideCapacity = aulaService.getSideCapacity(capacity);
-  const leftCount = confirmed.filter(e => e.enrollee.side === "LEFT").length;
-  const rightCount = confirmed.filter(e => e.enrollee.side === "RIGHT").length;
 
   function closeEnrollForm() {
     setEnrollError(null);
     setAddingStudent(false);
   }
 
-  function handleEnroll({ enrollee, user }: AdminEnrollChoice) {
-    if (user && user.preferredSide) {
-      if (aulaService.isUserInDraftCourt(court, user.id)) {
-        setEnrollError("Aluno já está nesta turma");
-        return;
-      }
-      onAddEnrollee({
-        userId: user.id,
-        name: user.name,
-        photoUrl: user.photoUrl,
-        side: user.preferredSide,
-      });
-    } else if ("guestName" in enrollee) {
-      onAddEnrollee(enrollee);
+  function handleEnroll({ user }: AdminEnrollChoice) {
+    if (!user.preferredSide) return;
+    if (aulaService.isUserInDraftCourt(court, user.id)) {
+      setEnrollError("Aluno já está nesta turma");
+      return;
     }
+    onAddEnrollee({
+      userId: user.id,
+      name: user.name,
+      photoUrl: user.photoUrl,
+      side: user.preferredSide,
+    });
     closeEnrollForm();
   }
 
@@ -105,10 +99,6 @@ export function DraftClassCard({
 
       {addingStudent ? (
         <AdminEnrollForm
-          formId={`draft-${court.id}`}
-          sideCapacity={sideCapacity}
-          leftCount={leftCount}
-          rightCount={rightCount}
           onSubmit={handleEnroll}
           onClose={closeEnrollForm}
           error={enrollError}
@@ -155,17 +145,14 @@ function DraftEnrolleeList({
             className="flex min-h-[40px] items-center justify-between gap-2 py-1.5 text-sm"
           >
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {"userId" in enrollee && (
-                <Avatar
-                  name={enrollee.name}
-                  photoUrl={enrollee.photoUrl}
-                  className="h-5 w-5 text-[10px]"
-                />
-              )}
+              <Avatar
+                name={enrollee.name}
+                photoUrl={enrollee.photoUrl}
+                className="h-5 w-5 text-[10px]"
+              />
               <span className="font-medium text-ink">
                 {aulaService.draftEnrolleeName(enrollee)}
               </span>
-              {"guestName" in enrollee && <GuestBadge />}
               <span className="text-xs text-muted">
                 {enrollmentService.sideLabel(enrollee.side)}
               </span>

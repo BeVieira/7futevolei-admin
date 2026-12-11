@@ -3,7 +3,6 @@ export enum DomainQueryKey {
   ClassDetail = "class",
   ClassDraft = "classDraft",
   MyEnrollments = "myEnrollments",
-  GuestEnrollments = "guestEnrollments",
   Me = "me",
   GoogleSignIn = "googleSignIn",
   PushStatus = "pushStatus",
@@ -52,7 +51,6 @@ export const queryKeys = {
     mine: [DomainQueryKey.MyEnrollments] as const,
     // Inscrições sem conta feitas deste aparelho — quem é vem dos códigos
     // guardados no navegador, então também não leva parâmetro.
-    guest: [DomainQueryKey.GuestEnrollments] as const,
   },
   users: {
     search: (search: string) => [DomainQueryKey.Users, search] as const,

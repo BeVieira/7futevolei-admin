@@ -11,7 +11,7 @@ async function getClassAdminDetailById(id: number) {
   }
 }
 
-// Detalhe da turma na visão do admin: quem é convidado (`userId` null) e os
+// Detalhe da turma na visão do admin: `userId` e os
 // comprovantes. Rota protegida por `requireAdmin` — uma sessão vencida
 // responde 401 e o `apiFetch` renova antes de repetir, em vez de cair
 // silenciosamente na visão pública.

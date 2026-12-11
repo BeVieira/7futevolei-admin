@@ -1,6 +1,8 @@
 import { prisma } from "../lib/prisma";
 import { enrollStudent } from "../lib/enrollment-service";
 
+// Inscreve 3 alunos (criados na hora) num lado de 2 vagas: os 2 primeiros
+// confirmam, o 3º vai pra lista de espera.
 async function main() {
   const classSession = await prisma.classSession.create({
     data: {
@@ -13,16 +15,30 @@ async function main() {
   });
 
   const names = ["Ana", "Bruno", "Carla"];
+  const users = [];
 
-  for (const name of names) {
-    const result = await enrollStudent(classSession.id, {
-      guestName: name,
-      side: "LEFT",
+  try {
+    for (const name of names) {
+      const user = await prisma.user.create({
+        data: {
+          googleId: `test-enrollment-${name}`,
+          emailHash: `test-enrollment-${name}`,
+          emailEncrypted: "x",
+          name,
+          preferredSide: "LEFT",
+        },
+      });
+      users.push(user);
+
+      const result = await enrollStudent(classSession.id, { userId: user.id });
+      console.log(`${name}: ${result.enrollment.status}`);
+    }
+  } finally {
+    await prisma.classSession.delete({ where: { id: classSession.id } });
+    await prisma.user.deleteMany({
+      where: { id: { in: users.map(user => user.id) } },
     });
-    console.log(`${name}: ${result.enrollment.status}`);
   }
-
-  await prisma.classSession.delete({ where: { id: classSession.id } });
 }
 
 main()

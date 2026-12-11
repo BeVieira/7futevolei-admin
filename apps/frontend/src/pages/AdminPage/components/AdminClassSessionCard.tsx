@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { AdminEnrollForm } from "./AdminEnrollForm";
-import { Button, ClassSessionCard, GuestBadge } from "@components";
+import { Button, ClassSessionCard } from "@components";
 import { PeopleIcon } from "@assets";
 import {
   AdminEnrollmentSummary,
   CLASS_LEVELS,
   ClassLevel,
-  aulaService,
   enrollmentService,
   useDeleteClass,
   useGetClassAdminDetailById,
@@ -70,9 +69,6 @@ export function AdminClassSessionCard({ sessionId }: Props) {
     );
   }
 
-  const sideCapacity = aulaService.getSideCapacity(detail.capacity);
-  const leftCount = detail.confirmed.filter(e => e.side === "LEFT").length;
-  const rightCount = detail.confirmed.filter(e => e.side === "RIGHT").length;
   const totalEnrolled = detail.confirmedCount + detail.waitlistCount;
 
   return (
@@ -252,10 +248,6 @@ export function AdminClassSessionCard({ sessionId }: Props) {
 
       {addingStudent ? (
         <AdminEnrollForm
-          formId={`session-${sessionId}`}
-          sideCapacity={sideCapacity}
-          leftCount={leftCount}
-          rightCount={rightCount}
           onSubmit={({ enrollee }) =>
             enrollMutation.mutate(enrollee, { onSuccess: closeEnrollForm })
           }
@@ -272,7 +264,7 @@ export function AdminClassSessionCard({ sessionId }: Props) {
   );
 }
 
-// Nome + lado, com a etiqueta "convidado" pra quem foi inscrito só pelo nome.
+// Nome + lado.
 function EnrollmentLabel({
   enrollment,
 }: {
@@ -281,7 +273,6 @@ function EnrollmentLabel({
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
       <span className="font-medium text-ink">{enrollment.studentName}</span>
-      {enrollmentService.isGuest(enrollment) && <GuestBadge />}
       <span className="text-xs text-muted">
         {enrollmentService.sideLabel(enrollment.side)}
       </span>

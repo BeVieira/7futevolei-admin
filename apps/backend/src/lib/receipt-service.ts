@@ -15,8 +15,7 @@ type UploadedFile = {
   mimeType: string;
 };
 
-// Só o dono da inscrição envia comprovante dela — convidado (sem `userId`)
-// não tem tela de comprovante. Chamado antes do upload pro Storage, pra não
+// Só o dono da inscrição envia comprovante dela. Chamado antes do upload pro Storage, pra não
 // subir arquivo de quem não pode enviar. Inscrição de outra turma, de outro
 // usuário ou inexistente respondem igual (404), sem revelar qual é o caso.
 export async function ensureEnrollmentBelongsToUser(

@@ -248,7 +248,7 @@ src/domain/
     useCases/             # uma ação da tela = um arquivo: função interna + hook
       getClassesByDate.ts    # useGetClassesByDate
       getClassById.ts        # useGetClassById (visão pública: só nomes)
-      getClassAdminDetailById.ts # useGetClassAdminDetailById (admin: convidado + comprovantes)
+      getClassAdminDetailById.ts # useGetClassAdminDetailById (admin: comprovantes)
       getClassDraft.ts       # useGetClassDraft (rascunho do dia, do localStorage; `null` = sem rascunho)
       saveClassDraft.ts      # useSaveClassDraft (grava/descarta o rascunho — a tela edita com as funções puras do service)
       publishClassDraft.ts   # usePublishClassDraft ("Postar turmas": POST /bulk com turmas + inscrições, depois apaga o rascunho)
@@ -265,12 +265,9 @@ src/domain/
     service.ts
     useCases/
       enrollStudent.ts        # useEnrollStudent (usuário logado)
-      enrollGuest.ts          # useEnrollGuest (sem conta: nome + lado)
-      adminEnrollStudent.ts   # useAdminEnrollStudent (usuário cadastrado ou convidado)
+      adminEnrollStudent.ts   # useAdminEnrollStudent (usuário cadastrado)
       cancelMyEnrollment.ts   # useCancelMyEnrollment
-      cancelGuestEnrollment.ts # useCancelGuestEnrollment (código guardado no aparelho)
       getMyEnrollments.ts     # useGetMyEnrollments
-      getGuestEnrollments.ts  # useGetGuestEnrollments (inscrições sem conta deste aparelho)
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
 
@@ -279,7 +276,6 @@ src/domain/
       getMe.ts               # useGetMe — `data: null` = deslogado
       loadGoogleSignIn.ts    # useLoadGoogleSignIn — script do Google
       logout.ts              # useLogout — desinscreve o push e sai
-                           # service: takeSignupInvite — cookie de 24h do convite "crie sua conta"
 
   install/              # app na tela de início: sistema do aparelho, app instalado, pedido nativo
     service.ts             # getPlatform/isIos/isInstalled (o push também usa), vídeo do tutorial
@@ -726,18 +722,11 @@ carrega.
   via `enrollmentService.findMyEnrollmentInClass`. As mutations de
   inscrever/cancelar esperam essa query recarregar antes de terminar, pra o
   botão não piscar de volta.
-- **Deslogado tentando participar:** "Quero participar" abre o formulário
-  de convidado (nome + lado, pré-preenchidos com os da última vez). Depois
-  da inscrição, o `SignupInviteModal` convida a criar a conta (`/login` com
-  `state.from` = tela atual) e instalar o app. O código de cancelamento que o backend devolve fica no
-  `localStorage` (`enrollmentService`, chave `guestEnrollmentTokens`); a
-  `PublicPage` busca as inscrições desses códigos (`useGetGuestEnrollments`,
-  uma query só pra tela toda, logado ou não) e passa a de cada card via
-  `enrollmentService.findGuestEnrollmentInClass`. Código que o backend não
-  devolve mais (admin removeu, turma excluída) é esquecido na consulta.
+- **Deslogado tentando participar:** o botão vira "Entrar para participar" e
+  leva ao `/login` com `state.from` = tela atual (o login oferece criar
+  conta por celular). Não existe inscrição sem conta.
 - **Visão do admin:** as telas do admin usam `useGetClassAdminDetailById`
-  (rota `/:id/admin`, com `userId` e comprovante — `GuestBadge` marca
-  convidado); a pública usa `useGetClassById` (só nome e lado).
+  (rota `/:id/admin`, com `userId` e comprovante); a pública usa `useGetClassById` (só nome e lado).
 
 ## Rotas protegidas: `RequireAuth` e `RequireAdmin`
 

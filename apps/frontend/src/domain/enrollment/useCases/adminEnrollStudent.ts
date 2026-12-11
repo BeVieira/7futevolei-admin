@@ -12,7 +12,7 @@ async function adminEnrollStudent(classId: number, enrollee: AdminEnrollee) {
   }
 }
 
-// Admin inscrevendo um usuário cadastrado ou um convidado só pelo nome.
+// Admin inscrevendo um usuário cadastrado.
 export function useAdminEnrollStudent(classId: number) {
   const queryClient = useQueryClient();
   return useMutation({

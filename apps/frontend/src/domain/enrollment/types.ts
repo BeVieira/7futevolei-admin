@@ -11,17 +11,15 @@ export type EnrollmentSummary = {
   createdAt: string;
 };
 
-// Inscrição na visão do admin: `userId` null = convidado inscrito só pelo
-// nome (não tem conta, nem tela de comprovante).
+// Inscrição na visão do admin.
 export type AdminEnrollmentSummary = EnrollmentSummary & {
-  userId: number | null;
+  userId: number;
   receipt: ReceiptSummary | null;
 };
 
 // Quem o admin está inscrevendo: um usuário cadastrado (entra no lado do
-// perfil dele) ou um convidado, com o lado escolhido na hora.
-export type AdminEnrollee =
-  { userId: number } | { guestName: string; side: Side };
+// perfil dele).
+export type AdminEnrollee = { userId: number };
 
 export type MyEnrollmentSummary = {
   enrollment: {
@@ -38,21 +36,4 @@ export type MyEnrollmentSummary = {
     classLevel: string;
   };
   receipt: ReceiptSummary | null;
-};
-
-// Convidado sem conta se inscrevendo sozinho: nome digitado e lado.
-export type GuestEnrollee = { guestName: string; side: Side };
-
-// Inscrição de convidado feita deste aparelho, achada pelo código de
-// cancelamento guardado no navegador (ver `enrollmentService`).
-export type GuestEnrollmentSummary = {
-  cancelToken: string;
-  classSessionId: number;
-  enrollment: {
-    id: number;
-    studentName: string;
-    side: Side;
-    status: EnrollmentStatus;
-    createdAt: string;
-  };
 };

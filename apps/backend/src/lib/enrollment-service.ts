@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "crypto";
 import { Prisma, Side } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isClassSessionLocked } from "./class-session-lock";
@@ -75,14 +74,11 @@ async function withSerializableRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-// Destinatários de push das inscrições — convidados (`userId` nulo) ficam de
-// fora, não recebem notificação.
+// Destinatários de push das inscrições.
 function recipientsOf(
-  enrollments: { id: number; userId: number | null }[],
+  enrollments: { id: number; userId: number }[],
 ): EnrollmentRecipient[] {
-  return enrollments.flatMap(e =>
-    e.userId === null ? [] : [{ enrollmentId: e.id, userId: e.userId }],
-  );
+  return enrollments.map(e => ({ enrollmentId: e.id, userId: e.userId }));
 }
 
 function sideCapacityOf(capacity: number): number {
@@ -206,28 +202,10 @@ async function deleteAndPromoteNext(
   return { counters, promoted };
 }
 
-// Quem está sendo inscrito: um usuário logado (o próprio aluno, ou alguém
-// que o admin escolheu) ou um convidado só pelo nome (inscrito pelo admin,
-// ou se inscrevendo sozinho, sem conta). Nunca os dois — o CHECK da
-// migration também garante isso. O lado de usuário cadastrado é o
-// `preferredSide` do perfil (escolhido uma vez); só o convidado, que não tem
-// perfil, traz o lado junto. `guestCancelTokenHash` só vem na inscrição que
-// o próprio convidado fez — é o que deixa ele cancelar depois.
-export type Enrollee =
-  | { userId: number }
-  | { guestName: string; side: Side; guestCancelTokenHash?: string };
-
-// Código secreto que o convidado sem conta guarda no aparelho pra cancelar a
-// própria inscrição. Só o hash vai pro banco: quem lê o banco não consegue
-// cancelar a vaga de ninguém.
-export function createGuestCancelToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString("base64url");
-  return { token, hash: hashGuestCancelToken(token) };
-}
-
-export function hashGuestCancelToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
+// Quem está sendo inscrito: sempre um usuário com conta (o próprio aluno, ou
+// alguém que o admin escolheu). O lado é o `preferredSide` do perfil
+// (escolhido uma vez). Não existe inscrição sem conta.
+export type Enrollee = { userId: number };
 
 export async function enrollStudent(classSessionId: number, enrollee: Enrollee) {
   try {
@@ -257,35 +235,22 @@ function enrollStudentInTransaction(
           where: { id: classSessionId },
         });
 
-        let side: Side;
-        let who:
-          | { userId: number }
-          | { guestName: string; guestCancelTokenHash?: string };
-        if ("userId" in enrollee) {
-          const user = await tx.user.findUnique({
-            where: { id: enrollee.userId },
-          });
-          if (!user) {
-            throw new UserNotFoundError();
-          }
-          if (!user.preferredSide) {
-            throw new PreferredSideMissingError();
-          }
-          side = user.preferredSide;
-          who = { userId: user.id };
+        const user = await tx.user.findUnique({
+          where: { id: enrollee.userId },
+        });
+        if (!user) {
+          throw new UserNotFoundError();
+        }
+        if (!user.preferredSide) {
+          throw new PreferredSideMissingError();
+        }
+        const side: Side = user.preferredSide;
 
-          const existing = await tx.enrollment.findFirst({
-            where: { classSessionId, userId: enrollee.userId },
-          });
-          if (existing) {
-            throw new AlreadyEnrolledError();
-          }
-        } else {
-          side = enrollee.side;
-          who = {
-            guestName: enrollee.guestName,
-            guestCancelTokenHash: enrollee.guestCancelTokenHash,
-          };
+        const existing = await tx.enrollment.findFirst({
+          where: { classSessionId, userId: user.id },
+        });
+        if (existing) {
+          throw new AlreadyEnrolledError();
         }
 
         const confirmedSideCount = await tx.enrollment.count({
@@ -298,7 +263,7 @@ function enrollStudentInTransaction(
             : "WAITLISTED";
 
         const enrollment = await tx.enrollment.create({
-          data: { classSessionId, ...who, side, status },
+          data: { classSessionId, userId: user.id, side, status },
         });
 
         const counters = await getCounters(
@@ -315,12 +280,8 @@ function enrollStudentInTransaction(
 }
 
 // Auto-cancelamento: do aluno logado (acha a inscrição pela sessão, não por
-// nome) ou do convidado que se inscreveu sozinho (pelo hash do código que
-// ficou no aparelho dele). Convidado inscrito pelo admin não tem código —
-// só o admin remove.
-export type CancelingEnrollee =
-  | { userId: number }
-  | { guestCancelTokenHash: string };
+// nome).
+export type CancelingEnrollee = { userId: number };
 
 export async function cancelEnrollment(
   classSessionId: number,
@@ -462,9 +423,8 @@ export async function deleteClassSessionAndNotify(classSessionId: number) {
 
 // Uma turma nova vinda do rascunho do admin, com as inscrições já na ordem
 // em que entram. `AdminEnrollee` é o mesmo "quem" da inscrição pelo admin
-// (usuário cadastrado ou convidado só pelo nome, nunca com código de
-// cancelamento).
-export type AdminEnrollee = { userId: number } | { guestName: string; side: Side };
+// (sempre um usuário cadastrado).
+export type AdminEnrollee = { userId: number };
 
 export type NewClassSessionWithEnrollees = {
   date: Date;
@@ -496,7 +456,7 @@ export async function createClassSessionsWithEnrollees(
         const userIds = [
           ...new Set(
             sessions.flatMap(s =>
-              s.enrollees.flatMap(e => ("userId" in e ? [e.userId] : [])),
+              s.enrollees.map(e => e.userId),
             ),
           ),
         ];
@@ -521,7 +481,6 @@ export async function createClassSessionsWithEnrollees(
         for (const session of sessions) {
           const seen = new Set<number>();
           for (const enrollee of session.enrollees) {
-            if (!("userId" in enrollee)) continue;
             if (seen.has(enrollee.userId)) {
               throw new AlreadyEnrolledError(
                 `${usersById.get(enrollee.userId)!.name} está duas vezes na mesma turma`,
@@ -541,19 +500,14 @@ export async function createClassSessionsWithEnrollees(
           const confirmedBySide: Record<Side, number> = { LEFT: 0, RIGHT: 0 };
 
           const rows = enrollees.map(enrollee => {
-            const side =
-              "userId" in enrollee
-                ? usersById.get(enrollee.userId)!.preferredSide!
-                : enrollee.side;
+            const side = usersById.get(enrollee.userId)!.preferredSide!;
             const status =
               confirmedBySide[side] < sideCapacity ? "CONFIRMED" : "WAITLISTED";
             if (status === "CONFIRMED") confirmedBySide[side]++;
 
             return {
               classSessionId: classSession.id,
-              ...("userId" in enrollee
-                ? { userId: enrollee.userId }
-                : { guestName: enrollee.guestName }),
+              userId: enrollee.userId,
               side,
               status,
               createdAt: new Date(baseTime + sequence++),

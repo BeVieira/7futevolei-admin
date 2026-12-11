@@ -16,10 +16,8 @@ import {
   UserNotFoundError,
   cancelEnrollment,
   createClassSessionsWithEnrollees,
-  createGuestCancelToken,
   deleteClassSessionAndNotify,
   enrollStudent,
-  hashGuestCancelToken,
   removeEnrollmentById,
   updateClassSessionWithRebalance,
 } from "../lib/enrollment-service";
@@ -33,8 +31,6 @@ import { PushNotConfiguredError } from "../lib/push-service";
 import {
   adminEnrollSchema,
   bulkCreateSchema,
-  guestCancelSchema,
-  guestEnrollSchema,
   notifyClassesOpenedSchema,
   updateClassSessionSchema,
 } from "../schemas/class-session.schema";
@@ -89,17 +85,15 @@ function getCurrentTimeInBrazil(): string {
   return `${hours}:${minutes}`;
 }
 
-type EnrollmentWithUser = Enrollment & { user: { name: string } | null };
+type EnrollmentWithUser = Enrollment & { user: { name: string } };
 
 // Inclui só o nome do usuário de cada inscrição — o nome exibido é sempre o
 // `User.name` atual (join), e o resto do `User` não sai nas rotas públicas.
 const enrollmentUserName = { user: { select: { name: true } } } as const;
 
-// Nome exibido: o nome atual do usuário, ou o nome digitado pelo admin no
-// caso de convidado. `?? ""` só cobre um estado que o CHECK da migration
-// impede (sem usuário e sem nome de convidado).
+// Nome exibido: sempre o nome atual do usuário.
 function displayNameOf(e: EnrollmentWithUser): string {
-  return e.user?.name ?? e.guestName ?? "";
+  return e.user.name;
 }
 
 function serializeSummary(
@@ -126,9 +120,8 @@ function serializeSummary(
   };
 }
 
-// Visão pública de uma inscrição no detalhe da turma: só nome e lado —
-// quem é usuário e quem é convidado, e os comprovantes, ficam só na visão
-// do admin (`serializeEnrollmentForAdmin`).
+// Visão pública de uma inscrição no detalhe da turma: só nome e lado — os
+// comprovantes ficam só na visão do admin (`serializeEnrollmentForAdmin`).
 function serializeEnrollmentForPublic(e: EnrollmentWithUser) {
   return {
     id: e.id,
@@ -138,7 +131,6 @@ function serializeEnrollmentForPublic(e: EnrollmentWithUser) {
   };
 }
 
-// `userId: null` = convidado inscrito pelo admin.
 function serializeEnrollmentForAdmin(
   e: EnrollmentWithUser & { receipt: Receipt | null },
 ) {
@@ -334,8 +326,8 @@ export async function getClassSessionById(req: Request, res: Response) {
 }
 
 // Detalhe do admin (rota própria com `requireAdmin`, ver
-// class-session.routes.ts): cada inscrição traz também `userId` (null =
-// convidado) e o comprovante.
+// class-session.routes.ts): cada inscrição traz também `userId` e o
+// comprovante.
 export async function getClassSessionAdminDetail(req: Request, res: Response) {
   const id = parseId(req.params.id);
 
@@ -415,25 +407,20 @@ export async function deleteClassSession(req: Request, res: Response) {
   }
 }
 
-// `extra` entra junto no corpo da resposta (ex: o código de cancelamento do
-// convidado que se inscreveu sozinho).
 async function respondWithEnrollment(
   res: Response,
   classSessionId: number,
   enrollee: Enrollee,
-  extra: Record<string, unknown> = {},
 ) {
   try {
     const { enrollment, ...counters } = await enrollStudent(
       classSessionId,
       enrollee,
     );
-    const user = enrollment.userId
-      ? await prisma.user.findUnique({
-          where: { id: enrollment.userId },
-          select: { name: true },
-        })
-      : null;
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: enrollment.userId },
+      select: { name: true },
+    });
 
     res.status(201).json({
       enrollment: {
@@ -446,7 +433,6 @@ async function respondWithEnrollment(
         createdAt: enrollment.createdAt,
       },
       ...counters,
-      ...extra,
     });
   } catch (error) {
     if (error instanceof AlreadyEnrolledError) {
@@ -484,7 +470,7 @@ export async function createEnrollment(req: Request, res: Response) {
   await respondWithEnrollment(res, id, { userId: res.locals.user.id });
 }
 
-// Admin inscrevendo um usuário cadastrado ou um convidado só pelo nome.
+// Admin inscrevendo um usuário cadastrado.
 export async function adminCreateEnrollment(req: Request, res: Response) {
   const id = parseId(req.params.id);
 
@@ -501,33 +487,6 @@ export async function adminCreateEnrollment(req: Request, res: Response) {
   }
 
   await respondWithEnrollment(res, id, result.data);
-}
-
-// Convidado se inscrevendo sozinho, sem conta: nome e lado no payload. A
-// resposta traz o código de cancelamento (só aparece aqui — o banco guarda o
-// hash), que o aparelho guarda pra mostrar a vaga e cancelar depois.
-export async function createGuestEnrollment(req: Request, res: Response) {
-  const id = parseId(req.params.id);
-
-  if (id === null) {
-    res.status(404).json({ error: "Class session not found" });
-    return;
-  }
-
-  const result = guestEnrollSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({ error: result.error.flatten() });
-    return;
-  }
-
-  const { token, hash } = createGuestCancelToken();
-  await respondWithEnrollment(
-    res,
-    id,
-    { ...result.data, guestCancelTokenHash: hash },
-    { cancelToken: token },
-  );
 }
 
 export async function removeEnrollment(req: Request, res: Response) {
@@ -567,29 +526,6 @@ export async function cancelMyEnrollment(req: Request, res: Response) {
   }
 
   await respondWithCancel(res, id, { userId: res.locals.user.id });
-}
-
-// Convidado cancelando a própria inscrição com o código que ficou no
-// aparelho. Código errado ou de outra turma responde 404, igual a "não
-// inscrito".
-export async function cancelGuestEnrollment(req: Request, res: Response) {
-  const id = parseId(req.params.id);
-
-  if (id === null) {
-    res.status(404).json({ error: "Class session not found" });
-    return;
-  }
-
-  const result = guestCancelSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({ error: result.error.flatten() });
-    return;
-  }
-
-  await respondWithCancel(res, id, {
-    guestCancelTokenHash: hashGuestCancelToken(result.data.cancelToken),
-  });
 }
 
 async function respondWithCancel(

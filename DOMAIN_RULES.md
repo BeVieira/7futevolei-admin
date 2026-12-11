@@ -10,15 +10,13 @@ onde/como está implementado. Para a organização do código em si, veja
   `endTime`, sempre 1h de duração), um nível (`Iniciante`/`Intermediário`/
   `Avançado`), uma capacidade (padrão 8, editável), e opcionalmente um
   horário de trava (`lockAt`).
-- **`User`** (conta): criada no primeiro login com Google — nome, e-mail,
-  foto do Google e papel (`STUDENT` ou `ADMIN`). Ver "Autenticação e
-  identificação".
-- **`Enrollment`** (inscrição): de um **usuário** (`userId`) **ou** de um
-  **convidado** só pelo nome (`guestName`) — inscrito pelo admin ou se
-  inscrevendo sozinho, sem conta — sempre exatamente um dos dois. Mais um lado da quadra (`LEFT`/`RIGHT`) e um
-  status (`CONFIRMED` ou `WAITLISTED`). Um usuário tem no máximo uma
-  inscrição por turma (uma segunda tentativa responde `409`); convidados
-  não têm essa trava (dois "João" convidados podem coexistir).
+- **`User`** (conta): criada no primeiro login com Google ou no cadastro por
+  celular + senha — nome, papel (`STUDENT` ou `ADMIN`) e, conforme o caso,
+  e-mail/foto do Google ou celular. Ver "Autenticação e identificação".
+- **`Enrollment`** (inscrição): sempre de um **usuário** (`userId`, não
+  nulo) — não existe inscrição sem conta. Mais um lado da quadra
+  (`LEFT`/`RIGHT`) e um status (`CONFIRMED` ou `WAITLISTED`). Um usuário tem
+  no máximo uma inscrição por turma (uma segunda tentativa responde `409`).
 
 ## Autenticação e identificação
 
@@ -80,54 +78,31 @@ faz upsert do `User` pelo id da conta Google:
 **O que exige login:**
 
 - **Público (sem login):** ver datas, turmas, vagas, nomes dos inscritos e
-  a lista de espera — só os nomes: a visão pública não diz quem é
-  convidado nem mostra comprovantes. E **se inscrever como convidado**, só
-  com nome e lado (ver "Convidado sem conta" abaixo).
+  a lista de espera — só os nomes: a visão pública não mostra
+  comprovantes. **Inscrever-se exige conta:** "Entrar para participar" leva
+  ao login (que oferece criar conta com o celular) e volta pra mesma turma.
 - **Qualquer usuário logado:** se inscrever, cancelar a própria inscrição,
   ver "minhas aulas" e enviar comprovante — sempre **da própria conta**: a
   identidade vem da sessão, nunca de um nome digitado. Comprovante só é
-  aceito para inscrição do próprio usuário (de outro, ou de convidado,
-  responde `404`). Sem sessão, essas rotas respondem `401`. "Minhas aulas"
+  aceito para inscrição do próprio usuário (de outro responde `404`). Sem sessão, essas rotas respondem `401`. "Minhas aulas"
   e o perfil mandam pro login e voltam pra mesma tela depois; as telas do
   admin, logado como aluno, voltam pra tela inicial.
 - **Só admin:** criar/editar/remover turma, remover inscrição, inscrever
-  alguém (um usuário cadastrado, escolhido por busca de nome/e-mail, ou um
-  convidado pelo nome), ver os comprovantes e quem é convidado nas turmas,
-  e aprovar/negar comprovante. Sem sessão `401`; com sessão de aluno `403`.
+  alguém (um usuário cadastrado, escolhido por busca de nome, e-mail ou
+  celular completos), ver os comprovantes nas turmas, e aprovar/negar
+  comprovante. Quem não tem conta não é inscrito: precisa se cadastrar. Sem sessão `401`; com sessão de aluno `403`.
 
-**Convidado:** inscrição só com um nome, para quem não tem (ou não quer)
-conta — feita pelo admin ou pela própria pessoa (abaixo). Ocupa vaga e
-entra na fila igual a qualquer inscrição, mas não recebe notificação e não
-tem tela de comprovante (o pagamento é tratado por fora com o professor).
-O admin remove qualquer convidado.
-
-**Convidado sem conta (auto-inscrição):** na tela pública, quem não está
-logado clica "Quero participar" e preenche **nome e lado** (o lado é
-escolhido a cada inscrição, já que não há perfil; o aparelho lembra o
-último nome/lado pra pré-preencher). O convite pra criar a conta vem
-depois da inscrição (ver "Convite para criar conta e instalar o app"). A
-inscrição segue as
-mesmas regras de vaga por lado, lista de espera e aviso de lista trancada.
-
-- **Cancelar só pelo mesmo aparelho:** a inscrição devolve um código
-  secreto, guardado no navegador (o banco guarda só o hash dele). Com o
-  código, o aparelho mostra "você está inscrito/na lista de espera" no card
-  da turma e oferece "Cancelar minha vaga" — respeitando a trava, como o
-  aluno logado. Outro aparelho, ou dados do navegador apagados, perde o
-  código: aí só o admin remove. Convidado inscrito pelo admin nunca tem
-  código.
-- **Sem trava de duplicidade:** como todo convidado, o mesmo nome pode se
-  inscrever mais de uma vez na turma. Quem se inscreveu sem conta e depois
-  loga continua vendo a vaga de convidado naquele aparelho (não vira
-  inscrição da conta).
-- **Limite por IP:** inscrição e cancelamento de convidado aceitam 60
-  tentativas por IP a cada 15 minutos (folgado: a turma pode estar toda no
-  Wi-Fi da arena), só pra segurar um loop enchendo turmas de nomes falsos.
+**Sem convidado:** o convidado (inscrição só com nome, sem conta) foi
+removido — a migration `remove_guest_enrollments` apagou as inscrições de
+convidado que existiam e tornou `Enrollment.userId` obrigatório. Antes de
+aplicar em produção, `src/scripts/list-guest-enrollments.ts` lista os
+convidados de turmas futuras para a organização removê-los pelo app (que
+promove a lista de espera e avisa os alunos) ou avisar as pessoas; a
+migration apaga o que sobrar sem reencaixar ninguém.
 
 **Nome exibido = `User.name` atual** (join, não cópia): trocar o nome no
 perfil muda o nome em todas as listas, inclusive em turmas passadas.
-Convidado aparece com o nome digitado pelo admin; a etiqueta "convidado"
-aparece **só na visão do admin**.
+
 
 ### Perfil
 
@@ -181,8 +156,8 @@ Criar as turmas de um dia tem duas etapas:
    nem no calendário, nem no "Notificar alunos").
 2. **No rascunho** (fim da página), o admin pode adicionar e remover
    turmas — uma turma a mais num horário que já existe (até 8 quadras por
-   horário) ou um horário novo — e inscrever alunos cadastrados ou
-   convidados em cada turma, ou remover inscritos. Remover a última turma
+   horário) ou um horário novo — e inscrever alunos cadastrados em
+   cada turma, ou remover inscritos. Remover a última turma
    não apaga o rascunho (fica vazio, e "Postar turmas" desabilitado até ter
    ao menos uma). Confirmado × lista de espera aparece como previsão, pela ordem
    em que o admin inscreveu (mesma regra de "Vagas por lado").
@@ -219,9 +194,7 @@ ou pelo admin — entra nesse lado. Quem ainda não escolheu não pode ser
 inscrito (`409`): o login e o "Quero participar" (logado) mandam para o
 /perfil primeiro. O lado pode ser trocado no perfil (para quem marcou errado), mas
 não volta a ficar vazio, e a troca vale só para as próximas inscrições — as
-já feitas continuam no lado em que foram feitas. Só o **convidado** (sem
-conta) tem o lado escolhido na hora — pelo admin, ou por ele mesmo na
-auto-inscrição.
+já feitas continuam no lado em que foram feitas.
 
 Se o lado já tem `capacidadePorLado` confirmados, a inscrição nasce
 `WAITLISTED` nesse lado, não `CONFIRMED`.
@@ -256,12 +229,11 @@ aplica a todas as turmas de um rascunho — ver "Criar turmas: rascunho e
 postagem").
 Depois desse horário:
 
-- **O aluno que já está inscrito (logado ou convidado sem conta) não
+- **O aluno que já está inscrito não
   consegue mais cancelar a própria vaga.** A tentativa de auto-cancelamento é rejeitada (API responde
   `409`); a inscrição continua exatamente como estava.
-- **O admin continua podendo remover qualquer inscrição** (inclusive de
-  convidado) e inscrever alguém (um usuário cadastrado ou um convidado
-  pelo nome, e o lado), turma trancada ou não — a trava só vale pro
+- **O admin continua podendo remover qualquer inscrição** e inscrever
+  alguém (um usuário cadastrado), turma trancada ou não — a trava só vale pro
   auto-cancelamento do aluno. Remover um confirmado promove o próximo da
   fila daquele lado, como qualquer outra vaga liberada.
 - **Novas inscrições continuam funcionando normalmente** mesmo depois de
@@ -296,8 +268,7 @@ aparelho pertence a uma conta por vez: outra pessoa logando nele assume as
 notificações; sair da conta (logout) desativa as notificações daquele
 aparelho. Uma conta pode ter vários aparelhos, e todos recebem.
 
-**Quem recebe:** só inscrições de usuário (`userId`). **Convidado nunca
-recebe** — não tem conta nem aparelho.
+**Quem recebe:** o dono de cada inscrição (`userId`).
 
 **Quando:**
 
@@ -368,27 +339,44 @@ inscrição/remoção — o aviso é "melhor esforço".
   ou ativado, e não aparece se o aparelho não suporta, bloqueou ou já
   ativou. No iPhone sem o app instalado, mostra como instalar.
 
-## Convite para criar conta e instalar o app
+## Instalar o app
 
-Depois de uma **auto-inscrição de convidado** dar certo na tela pública,
-aparece um pop-up que confirma a vaga (ou a lista de espera) e convida a
-criar a conta com o Google (vai pro `/login` e volta pra mesma tela) e a
-instalar o app.
+O convite "crie sua conta e instale o app" que aparecia depois da
+auto-inscrição de convidado saiu junto com o convidado. Hoje o jeito de
+instalar o app está no aviso de notificações (iPhone) e no código
+`installService`; um convite novo de instalação (por exemplo depois do
+cadastro) ainda não foi desenhado.
 
-- **No máximo uma vez a cada 24h por aparelho:** ao aparecer, grava um
-  cookie que vence em 24h — fechar ou aceitar dá no mesmo. Enquanto o
-  cookie vale, novas inscrições sem conta não mostram o pop-up.
-- **Só convidado sem conta:** inscrição logada não mostra, e o admin
-  inscrevendo um convidado (tela do admin) também não.
-- **Instalação conforme o aparelho:** com o app já aberto pelo ícone, a
-  parte de instalar some. No Chrome/Edge/Android que oferecem o pedido
-  nativo, um botão "Instalar o app" abre esse pedido; aceito, avisa que
-  pode vir uma verificação de segurança do Google e que o ícone fica na
-  tela de início. Senão, no iPhone e
-  no Android aparece o passo a passo em texto e um vídeo do sistema
-  (`public/tutoriais/instalar-iphone.mp4` e `instalar-android.mp4`); no
-  computador sem pedido nativo, nada. No iPhone, avisa que o app instalado
-  não compartilha o login com o Safari.
+
+Privacidade), linkada no cadastro e no login; o aceite grava a versão
+(`PRIVACY_NOTICE_VERSION`). Ela precisa refletir as regras abaixo.
+
+pessoal, porque as inscrições de aulas passadas dependem dela.
+
+  vínculo com o Google, lado preferido, aceite do aviso, aparelhos de push,
+  sessões e **comprovantes** (arquivo e registro — o arquivo costuma trazer
+  nome e dados bancários).
+- **Inscrições futuras** (de hoje em diante) são removidas pelo caminho
+  normal: promove a lista de espera e avisa quem subiu. **Passadas ficam**,
+- **Confirmação:** conta com senha digita a senha (erros contam para o
+  bloqueio de login); conta Google confirma na tela. **Admin não exclui por
+  aqui** (`403`): o papel vem de `ADMIN_EMAILS` e a conta voltaria a ser
+  admin no próximo login.
+- Depois de excluída, o celular e o Google ficam livres: um novo cadastro
+  cria uma conta nova, sem ligação com a antiga. A busca do admin não mostra
+  contas excluídas.
+
+
+- **Comprovantes** (arquivo + registro) de aulas com mais de
+  Se a contabilidade exigir guardar mais, aumente o valor.
+- **Sessões de login vencidas** são apagadas.
+- Nome, celular/e-mail e senha ficam enquanto a conta existir. **Ainda não há
+  exclusão automática de conta inativa** — decisão da organização (por
+  exemplo, avisar e excluir contas sem login há 24 meses).
+
+**Pedido de dados (acesso/portabilidade):** na v1 é atendido pela
+organização, sob demanda; o app mostra o que tem de cada pessoa (nome,
+celular mascarado, lado, inscrições).
 
 ## Fora de escopo (por enquanto)
 
