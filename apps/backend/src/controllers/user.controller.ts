@@ -8,6 +8,7 @@ import {
 } from "../lib/auth-service";
 import { maskPhone, normalizeBrazilianMobile } from "../lib/phone";
 import { decryptPhone, hashPhone } from "../lib/phone-crypto";
+import { deleteReceiptObject, uploadAvatarObject } from "../lib/storage";
 import {
   searchUsersQuerySchema,
   updateMyProfileSchema,
@@ -121,6 +122,57 @@ export async function updateMyProfile(req: Request, res: Response) {
       preferredSide: result.data.preferredSide,
     },
   });
+
+  res.json(toUserProfile(user));
+}
+
+// O próprio usuário sobe a foto do perfil (JPG/PNG/WebP, até 2 MB). Vale
+// também pra conta Google: enquanto houver foto enviada, o login não a troca
+// pela do Google. A foto anterior enviada (se havia) é apagada do bucket.
+export async function setMyPhoto(req: Request, res: Response) {
+  if (!req.file) {
+    res.status(400).json({ error: "Envie a foto no campo 'file'" });
+    return;
+  }
+
+  const previous = await prisma.user.findUniqueOrThrow({
+    where: { id: res.locals.user.id },
+    select: { photoUrl: true, photoUploaded: true },
+  });
+
+  const photoUrl = await uploadAvatarObject(
+    req.file.buffer,
+    req.file.mimetype,
+    req.file.originalname,
+  );
+  const user = await prisma.user.update({
+    where: { id: res.locals.user.id },
+    data: { photoUrl, photoUploaded: true },
+  });
+
+  if (previous.photoUploaded && previous.photoUrl) {
+    await deleteReceiptObject(previous.photoUrl);
+  }
+
+  res.json(toUserProfile(user));
+}
+
+// Tira a foto enviada. Fica sem foto (a inicial do nome); a do Google volta
+// no próximo login.
+export async function removeMyPhoto(_req: Request, res: Response) {
+  const previous = await prisma.user.findUniqueOrThrow({
+    where: { id: res.locals.user.id },
+    select: { photoUrl: true, photoUploaded: true },
+  });
+
+  const user = await prisma.user.update({
+    where: { id: res.locals.user.id },
+    data: { photoUrl: null, photoUploaded: false },
+  });
+
+  if (previous.photoUploaded && previous.photoUrl) {
+    await deleteReceiptObject(previous.photoUrl);
+  }
 
   res.json(toUserProfile(user));
 }

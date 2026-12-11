@@ -64,7 +64,8 @@ export function PrivacidadePage() {
               você joga e, conforme a forma de entrada, o <strong>celular</strong>{" "}
               e a <strong>senha</strong> (cadastro por celular) ou o{" "}
               <strong>nome, e-mail, foto e identificador da conta Google</strong>{" "}
-              (login com o Google).
+              (login com o Google). Se você enviar uma foto de perfil, guardamos
+              o arquivo da foto.
             </li>
             <li>
               <strong>Dados de uso:</strong> as aulas em que você se inscreveu,

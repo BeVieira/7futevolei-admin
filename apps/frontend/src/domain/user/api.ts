@@ -27,6 +27,21 @@ function updateMyPreferredSide(preferredSide: Side): Promise<Me> {
   }).then(res => handleResponse(res));
 }
 
+function setMyPhoto(file: File): Promise<Me> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiFetch(`${BASE_URL}/me/photo`, {
+    method: "PUT",
+    body: formData,
+  }).then(res => handleResponse(res));
+}
+
+function removeMyPhoto(): Promise<Me> {
+  return apiFetch(`${BASE_URL}/me/photo`, { method: "DELETE" }).then(res =>
+    handleResponse(res),
+  );
+}
+
 function resetPassword(userId: number): Promise<PasswordResetResult> {
   return apiFetch(`${BASE_URL}/${userId}/reset-password`, {
     method: "POST",
@@ -37,5 +52,7 @@ export const userApi = {
   searchUsers,
   updateMyName,
   updateMyPreferredSide,
+  setMyPhoto,
+  removeMyPhoto,
   resetPassword,
 };

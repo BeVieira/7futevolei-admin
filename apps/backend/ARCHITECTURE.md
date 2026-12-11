@@ -606,3 +606,11 @@ celular ou senha). Convidados criados à mão antes dela, com um `googleId`
 `POST /api/students/guest` (admin) cria; o lembrete de cobrança
 (`receipt-reminders.ts`) ignora quem é `isGuest`. Teste:
 `src/scripts/test-guest.ts`.
+
+### Migração `20261216120000_profile_photo`
+
+Adiciona `User.photoUploaded` (foto enviada pelo usuário em
+`PUT /api/users/me/photo`, guardada no bucket dos comprovantes na pasta
+`avatars/`). Com ele `true`, `upsertUserFromGoogle` não sobrescreve
+`photoUrl`. A exclusão de conta apaga o arquivo. Teste:
+`src/scripts/test-profile.ts`.

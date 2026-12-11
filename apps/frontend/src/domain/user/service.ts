@@ -15,6 +15,14 @@ function updateMyName(name: string) {
   return userApi.updateMyName(name);
 }
 
+function setMyPhoto(file: File) {
+  return userApi.setMyPhoto(file);
+}
+
+function removeMyPhoto() {
+  return userApi.removeMyPhoto();
+}
+
 function updateMyPreferredSide(preferredSide: Side) {
   return userApi.updateMyPreferredSide(preferredSide);
 }
@@ -35,6 +43,8 @@ export const userService = {
   searchUsers,
   updateMyName,
   updateMyPreferredSide,
+  setMyPhoto,
+  removeMyPhoto,
   resetPassword,
   isValidName,
   initialOf,

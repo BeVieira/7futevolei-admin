@@ -33,8 +33,28 @@ export async function uploadReceiptObject(
   return supabase.storage.from(BUCKET).getPublicUrl(key).data.publicUrl;
 }
 
+// Foto de perfil: mesmo bucket dos comprovantes, na pasta `avatars/` (não
+// precisa de um bucket só pra isso). Nome aleatório pelo mesmo motivo: o link
+// é público e o id do usuário é sequencial.
+export async function uploadAvatarObject(
+  buffer: Buffer,
+  mimeType: string,
+  originalName: string,
+): Promise<string> {
+  const key = `avatars/${crypto.randomUUID()}${path.extname(originalName)}`;
+
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(key, buffer, { contentType: mimeType });
+
+  if (error) throw error;
+
+  return supabase.storage.from(BUCKET).getPublicUrl(key).data.publicUrl;
+}
+
 // Best-effort: se o objeto já não existir ou a remoção falhar, ignora — não
 // deve bloquear o envio do novo comprovante que está sobrescrevendo este.
+// Serve pra qualquer objeto do bucket (comprovante ou foto), pela URL.
 export async function deleteReceiptObject(url: string): Promise<void> {
   const key = url.split(`/${BUCKET}/`).pop();
   if (!key) return;

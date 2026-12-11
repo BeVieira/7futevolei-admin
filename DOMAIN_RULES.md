@@ -134,11 +134,20 @@ aparece **só na visão do admin**.
 ### Perfil
 
 Todo usuário logado tem uma página de perfil (`/perfil`, aberta pela foto
-no cabeçalho) com a foto do Google, o **nome editável** (1 a 100
+no cabeçalho) com a foto, o **nome editável** (1 a 100
 caracteres, espaços nas pontas removidos), o e-mail (só leitura — vem do
 Google), o **nível** (só leitura — dado pelo admin, ou "ainda não
 classificado"), as notificações do aparelho e o botão de sair. O nome escolhido
-ali nunca é sobrescrito pelo Google nos logins seguintes; a foto, sim.
+ali nunca é sobrescrito pelo Google nos logins seguintes; a foto do Google,
+sim, a não ser que o usuário tenha enviado a dele.
+
+**Foto de perfil enviada:** "Trocar foto" (JPG, PNG ou WebP, até 2 MB; a tela
+reduz pra 512 px antes de enviar) vale pra qualquer conta e **prevalece sobre
+a foto do Google**, que deixa de ser atualizada nos logins. "Remover foto"
+volta pra inicial do nome, e a foto do Google volta no próximo login. O
+arquivo fica no mesmo bucket dos comprovantes, na pasta `avatars/` (link
+público com nome aleatório), e é apagado quando a foto é trocada ou removida e
+quando a conta é excluída. Convidado não tem foto.
 
 Todo campo de senha (login, cadastro, trocar senha e confirmar exclusão) tem
 um botão com ícone de olho pra ver o que se digita.

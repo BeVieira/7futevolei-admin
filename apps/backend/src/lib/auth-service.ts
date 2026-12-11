@@ -165,7 +165,7 @@ export async function upsertUserFromGoogle(profile: GoogleProfile) {
   const role = roleForEmailHash(emailHash);
   const existing = await prisma.user.findUnique({
     where: { googleId: profile.googleId },
-    select: { role: true },
+    select: { role: true, photoUploaded: true },
   });
 
   const user = await prisma.user.upsert({
@@ -181,7 +181,8 @@ export async function upsertUserFromGoogle(profile: GoogleProfile) {
     update: {
       emailHash,
       emailEncrypted,
-      photoUrl: profile.photoUrl,
+      // A foto que o próprio usuário enviou prevalece sobre a do Google.
+      ...(existing?.photoUploaded ? {} : { photoUrl: profile.photoUrl }),
       role,
     },
   });

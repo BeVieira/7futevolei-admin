@@ -75,6 +75,11 @@ export async function deleteOwnAccount(
     where: { enrollment: { userId } },
     select: { id: true, filePath: true },
   });
+  // Foto enviada pelo próprio usuário: o arquivo também é dado pessoal.
+  const uploadedPhoto = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { photoUrl: true, photoUploaded: true },
+  });
 
   await prisma.$transaction([
     prisma.receipt.deleteMany({ where: { id: { in: receipts.map(r => r.id) } } }),
@@ -83,6 +88,7 @@ export async function deleteOwnAccount(
       data: {
         name: DELETED_USER_NAME,
         photoUrl: null,
+        photoUploaded: false,
         googleId: null,
         emailHash: null,
         emailEncrypted: null,
@@ -104,6 +110,9 @@ export async function deleteOwnAccount(
   // Depois do commit: se a remoção do arquivo falhar, a conta já está
   // anonimizada (o arquivo órfão tem nome aleatório, sem link pra ninguém).
   await Promise.all(receipts.map(r => deleteReceiptObject(r.filePath)));
+  if (uploadedPhoto?.photoUploaded && uploadedPhoto.photoUrl) {
+    await deleteReceiptObject(uploadedPhoto.photoUrl);
+  }
 
   console.log(`[account] usuário #${userId} excluído (anonimizado)`);
 }

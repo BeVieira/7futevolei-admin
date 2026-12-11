@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { ChangeEvent, FormEvent, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Avatar,
@@ -16,6 +16,8 @@ import {
   useDeleteAccount,
   useGetMe,
   useLogout,
+  useRemoveMyPhoto,
+  useSetMyPhoto,
   useUpdateMyName,
   useUpdateMyPreferredSide,
   userService,
@@ -42,6 +44,10 @@ function Perfil({ me }: { me: Me }) {
   const [saved, setSaved] = useState(false);
   const updateNameMutation = useUpdateMyName();
   const updateSideMutation = useUpdateMyPreferredSide();
+  const setPhotoMutation = useSetMyPhoto();
+  const removePhotoMutation = useRemoveMyPhoto();
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoBusy = setPhotoMutation.isPending || removePhotoMutation.isPending;
   const logoutMutation = useLogout();
   const deleteAccountMutation = useDeleteAccount();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -53,6 +59,13 @@ function Perfil({ me }: { me: Me }) {
   const [passwordChanged, setPasswordChanged] = useState(false);
 
   const nameChanged = name.trim() !== me.name;
+
+  function handlePhotoChosen(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    // Zera o campo: escolher o mesmo arquivo de novo também dispara.
+    e.target.value = "";
+    if (file) setPhotoMutation.mutate(file);
+  }
 
   function handleSaveName(e: FormEvent) {
     e.preventDefault();
@@ -121,6 +134,38 @@ function Perfil({ me }: { me: Me }) {
             <p className="truncate text-sm text-muted">{me.email}</p>
           )}
           {me.phone && <p className="truncate text-sm text-muted">{me.phone}</p>}
+          <div className="mt-1 flex gap-3">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoChosen}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => photoInputRef.current?.click()}
+              className="text-action text-ink"
+            >
+              {setPhotoMutation.isPending ? "Enviando..." : "Trocar foto"}
+            </button>
+            {me.photoUrl && (
+              <button
+                type="button"
+                disabled={photoBusy}
+                onClick={() => removePhotoMutation.mutate()}
+                className="text-action text-muted"
+              >
+                Remover foto
+              </button>
+            )}
+          </div>
+          {(setPhotoMutation.isError || removePhotoMutation.isError) && (
+            <p className="text-sm text-negative">
+              {(setPhotoMutation.error ?? removePhotoMutation.error)?.message}
+            </p>
+          )}
         </div>
       </div>
 
