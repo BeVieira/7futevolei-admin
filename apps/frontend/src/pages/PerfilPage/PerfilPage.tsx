@@ -1,6 +1,12 @@
 import { FormEvent, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Avatar, Button, Card, PushNotificationsControl } from "@components";
+import {
+  Avatar,
+  Button,
+  Card,
+  PasswordInput,
+  PushNotificationsControl,
+} from "@components";
 import {
   Me,
   Side,
@@ -238,8 +244,7 @@ function Perfil({ me }: { me: Me }) {
         <Card>
           <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
             <h2 className="text-base font-semibold text-ink">Trocar senha</h2>
-            <input
-              type="password"
+            <PasswordInput
               aria-label="Senha atual"
               placeholder="Senha atual"
               autoComplete="current-password"
@@ -248,8 +253,7 @@ function Perfil({ me }: { me: Me }) {
               onChange={e => setCurrentPassword(e.target.value)}
               className="field text-base"
             />
-            <input
-              type="password"
+            <PasswordInput
               aria-label="Nova senha"
               placeholder={`Nova senha (mínimo ${authService.MIN_PASSWORD_LENGTH} caracteres)`}
               autoComplete="new-password"
@@ -258,8 +262,7 @@ function Perfil({ me }: { me: Me }) {
               onChange={e => setNewPassword(e.target.value)}
               className="field text-base"
             />
-            <input
-              type="password"
+            <PasswordInput
               aria-label="Repita a nova senha"
               placeholder="Repita a nova senha"
               autoComplete="new-password"
@@ -323,8 +326,7 @@ function Perfil({ me }: { me: Me }) {
                 como &quot;Conta removida&quot;.
               </p>
               {me.hasPassword && (
-                <input
-                  type="password"
+                <PasswordInput
                   aria-label="Sua senha"
                   placeholder="Digite sua senha para confirmar"
                   autoComplete="current-password"

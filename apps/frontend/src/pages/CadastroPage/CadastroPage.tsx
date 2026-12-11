@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Card } from "@components";
+import { Button, Card, PasswordInput } from "@components";
 import {
   Side,
   authService,
@@ -124,10 +124,9 @@ export function CadastroPage() {
             <label htmlFor="cad-pass" className="text-sm font-medium text-ink">
               Senha
             </label>
-            <input
+            <PasswordInput
               id="cad-pass"
               required
-              type="password"
               autoComplete="new-password"
               minLength={authService.MIN_PASSWORD_LENGTH}
               maxLength={authService.MAX_PASSWORD_LENGTH}
@@ -144,10 +143,9 @@ export function CadastroPage() {
             <label htmlFor="cad-confirm" className="text-sm font-medium text-ink">
               Repita a senha
             </label>
-            <input
+            <PasswordInput
               id="cad-confirm"
               required
-              type="password"
               autoComplete="new-password"
               maxLength={authService.MAX_PASSWORD_LENGTH}
               value={confirmation}

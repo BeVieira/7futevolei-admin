@@ -140,6 +140,9 @@ Google), o **nível** (só leitura — dado pelo admin, ou "ainda não
 classificado"), as notificações do aparelho e o botão de sair. O nome escolhido
 ali nunca é sobrescrito pelo Google nos logins seguintes; a foto, sim.
 
+Todo campo de senha (login, cadastro, trocar senha e confirmar exclusão) tem
+um botão com ícone de olho pra ver o que se digita.
+
 ### Sessão
 
 **Uma sessão por aparelho/navegador** — logar no celular não derruba o

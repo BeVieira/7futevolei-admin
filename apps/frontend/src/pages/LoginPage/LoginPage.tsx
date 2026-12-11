@@ -5,7 +5,7 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { Button, Card } from "@components";
+import { Button, Card, PasswordInput } from "@components";
 import {
   authService,
   useGetMe,
@@ -140,9 +140,8 @@ export function LoginPage() {
             >
               Senha
             </label>
-            <input
+            <PasswordInput
               id="login-password"
-              type="password"
               autoComplete="current-password"
               maxLength={authService.MAX_PASSWORD_LENGTH}
               value={password}
