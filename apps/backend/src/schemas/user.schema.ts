@@ -12,6 +12,10 @@ export const updateMyProfileSchema = z
     { message: "Informe o nome ou o lado preferido" },
   );
 
+export const userIdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
 // Busca do admin ao escolher quem inscrever. Vazio lista os primeiros por
 // ordem alfabética.
 export const searchUsersQuerySchema = z.object({

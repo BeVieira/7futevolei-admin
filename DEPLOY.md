@@ -165,6 +165,8 @@ especificamente no Safari mobile. Ver "O que mudou no código" mais abaixo.
 | `ADMIN_EMAILS` | e-mails Google dos admins, separados por vírgula, exatamente como aparecem na conta Google | **novo** — substitui `ADMIN_USERNAME`/`ADMIN_PASSWORD` |
 | `EMAIL_HASH_KEY` | `openssl rand -hex 32` — guardar num cofre | **obrigatória** — sem ela o backend não sobe (ver "E-mail guardado como hash") |
 | `EMAIL_ENCRYPTION_KEY` | outro `openssl rand -hex 32` — guardar num cofre | **obrigatória** — idem |
+| `PHONE_HASH_KEY` | outro `openssl rand -hex 32` — guardar num cofre | **obrigatória** — sem ela o backend não sobe (ver "Celular e senha") |
+| `PHONE_ENCRYPTION_KEY` | outro `openssl rand -hex 32` — guardar num cofre | **obrigatória** — idem |
 | `TRUST_PROXY_HOPS` | `4` (conferir — ver Passo 2.4) | **novo** — rate limit por IP atrás dos proxies |
 | `SUPABASE_URL` | Passo 1.3 | **novo** |
 | `SUPABASE_SECRET_KEY` | Passo 1.3 | **novo** |
@@ -250,6 +252,24 @@ O banco não guarda o e-mail em texto, só `User.emailHash` (HMAC-SHA256 com
 32` cada, valores diferentes) precisam estar no Render antes do deploy e
 guardadas num cofre: sem elas o backend não sobe, e trocar faz admin
 perder o papel e o perfil ficar sem e-mail até cada conta logar de novo.
+
+
+Além do cron de lembrete de comprovante, agende **uma vez por dia**
+<CRON_SECRET>`): apaga comprovantes de aulas com mais de
+vencidas. Sem o cron nada é apagado automaticamente. A migration
+
+## Celular e senha
+
+Contas por celular guardam `User.phoneHash` (HMAC-SHA256 com
+`PHONE_HASH_KEY`, é o identificador do login) e `User.phoneEncrypted`
+(AES-256-GCM com `PHONE_ENCRYPTION_KEY`, só pra mostrar o número mascarado)
+— ver `apps/backend/src/lib/phone-crypto.ts`. A senha é guardada com scrypt e
+salt único por senha (`User.passwordHash`, `lib/password-hash.ts`). As duas
+chaves precisam estar no Render antes do deploy e num cofre: sem elas o
+backend não sobe, e trocar qualquer uma impede o login de quem se cadastrou
+por celular (o hash deixa de bater). A migration `phone_login` torna
+`googleId`/`emailHash`/`emailEncrypted` opcionais e cria CHECKs: toda conta
+tem Google **ou** celular+senha.
 
 A conversão das contas antigas (script `hash-user-emails.ts`, removido
 depois de rodar em produção) está no histórico do git, no commit que

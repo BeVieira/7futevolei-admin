@@ -32,7 +32,9 @@ Sistema de gestão de aulas extraordinárias de futevôlei: o admin cria o dia d
    (`GOOGLE_CLIENT_ID`), e entra como admin quem tiver o e-mail em
    `ADMIN_EMAILS` (ambos em `apps/backend/.env`). `EMAIL_HASH_KEY` e
    `EMAIL_ENCRYPTION_KEY` (cada uma com `openssl rand -hex 32`) também são
-   obrigatórias: o e-mail só vai pro banco como hash + criptografado.
+   obrigatórias: o e-mail só vai pro banco como hash + criptografado. O
+   mesmo vale pro celular da conta por celular + senha: `PHONE_HASH_KEY` e
+   `PHONE_ENCRYPTION_KEY` (também `openssl rand -hex 32` cada).
 
 3. Só quando você **mudar o schema do Prisma** (`apps/backend/prisma/schema.prisma`)
    é que precisa criar uma migration nova manualmente:

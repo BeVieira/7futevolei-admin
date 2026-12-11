@@ -103,7 +103,27 @@ Três peças, cada uma num arquivo de `lib/`:
   busca do admin por e-mail **inteiro** —; e `encryptEmail`/`decryptEmail`
   (AES-256-GCM, `EMAIL_ENCRYPTION_KEY`) em `User.emailEncrypted`, só pra
   devolver o e-mail no perfil (`toUserProfile`). Chaves obrigatórias, o
-  backend não sobe sem.
+  backend não sobe sem. As primitivas (HMAC, AES-GCM, formato
+  `v1:iv:tag:ct`) ficam em **`pii-crypto.ts`**, compartilhadas com o celular.
+- **`phone.ts`, `phone-crypto.ts`** — celular brasileiro: qualquer máscara
+  vira E.164 (`+55DDD9XXXXXXXX`, só celular com DDD) antes de tudo.
+  `hashPhone` (HMAC, `PHONE_HASH_KEY`) em `User.phoneHash` é o identificador
+  do login; `encryptPhone`/`decryptPhone` (`PHONE_ENCRYPTION_KEY`) só pra
+  mostrar mascarado (`maskPhone`). O número nunca vai pro log.
+- **`password-hash.ts`** — scrypt (N=2^15, r=8, p=3) com salt aleatório por
+  senha, formato `scrypt$v1$N$r$p$salt$hash` (`needsRehash` regrava no login
+  se os parâmetros mudarem); `verifyAgainstDummy` gasta o tempo de um scrypt
+  quando o celular não existe. Sem dependência nova.
+- **Conta por celular (`auth-service.ts`)** — `registerWithPhone`,
+  `loginWithPhone` (5 erros seguidos bloqueiam 15 min: `failedLoginCount` +
+  `lockedUntil`; mesma resposta pra celular inexistente e senha errada),
+  `changePassword` (derruba as sessões dos outros aparelhos),
+  `adminResetPassword` (senha provisória aleatória, mostrada uma vez,
+  `mustChangePassword`, derruba todas as sessões). Conta por celular não tem
+  e-mail, logo é sempre `STUDENT`. `mustChangePassword` só é imposto pelo
+  front (limitação conhecida). Rotas: `POST /api/auth/register`,
+  `/login-phone`, `/change-password`, `POST /api/users/:id/reset-password`
+  (admin); a busca do admin também acha por celular inteiro.
 - **`requireAuth.ts`** — os dois middlewares Express. Ambos leem o cookie
   `access_token`, verificam assinatura e conferem `isSessionActive` (o
   `jti` do token ainda é o vigente no banco), respondendo `401` se
@@ -461,7 +481,7 @@ Duas proteções na inscrição do aparelho (`POST /push/subscribe`):
 ## Jobs: rota idempotente chamada de fora, não agendador interno
 
 Tarefa periódica (hoje só o lembrete de comprovante) é uma **rota** —
-`POST /api/jobs/receipt-reminders` — chamada por um cron externo
+diário basta) — chamadas por um cron externo
 (cron-job.org em produção), não um `setInterval`/`node-cron` no processo.
 O backend pode dormir/reiniciar/ter várias instâncias e o horário do
 disparo fica configurado num lugar visível, fora do código.

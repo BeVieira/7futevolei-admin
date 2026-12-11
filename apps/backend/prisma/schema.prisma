@@ -81,24 +81,41 @@ model Enrollment {
 // nasce do Google mas é editável pelo próprio usuário e não é sobrescrito
 // nos logins seguintes.
 model User {
-  id                Int                @id @default(autoincrement())
-  googleId          String             @unique
+  id                   Int                @id @default(autoincrement())
+  // Conta Google (googleId + e-mail) ou conta por celular+senha (phoneHash +
+  // passwordHash): ao menos uma das duas existe (CHECK na migration
+  // `phone_login`). Conta por celular nunca tem e-mail, então é sempre STUDENT.
+  googleId             String?            @unique
   // O e-mail em texto não fica no banco (ver lib/email-crypto.ts):
   // `emailHash` (HMAC) é pra comparar/buscar, `emailEncrypted` (AES-GCM) é
   // pra mostrar no perfil.
-  emailHash         String             @unique
-  emailEncrypted    String
-  name              String
-  photoUrl          String?
-  role              UserRole           @default(STUDENT)
+  emailHash            String?            @unique
+  emailEncrypted       String?
+  // Mesmo esquema pro celular (ver lib/phone-crypto.ts): `phoneHash` é o
+  // identificador do login, `phoneEncrypted` só pra mostrar mascarado.
+  phoneHash            String?            @unique
+  phoneEncrypted       String?
+  // scrypt com salt por senha (ver lib/password-hash.ts).
+  passwordHash         String?
+  // Senha provisória definida pelo admin: o front obriga a trocar.
+  mustChangePassword   Boolean            @default(false)
+  // Bloqueio por tentativas erradas de senha (ver auth-service.ts).
+  failedLoginCount     Int                @default(0)
+  lockedUntil          DateTime?
+  // Aceite do aviso de privacidade no cadastro por celular (LGPD art. 9).
+  privacyAcceptedAt    DateTime?
+  privacyNoticeVersion String?
+  name                 String
+  photoUrl             String?
+  role                 UserRole           @default(STUDENT)
   // Lado da quadra que o aluno costuma escolher: só pré-seleciona o
   // formulário de inscrição, cada inscrição continua com o próprio `side`.
-  preferredSide     Side?
-  sessions          Session[]
-  enrollments       Enrollment[]
-  pushSubscriptions PushSubscription[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  preferredSide        Side?
+  sessions             Session[]
+  enrollments          Enrollment[]
+  pushSubscriptions    PushSubscription[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 }
 
 // Uma sessão por aparelho/navegador logado (multi-sessão: logar no celular

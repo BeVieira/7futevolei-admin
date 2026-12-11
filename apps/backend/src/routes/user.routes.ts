@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAdmin, requireAuth } from "../lib/requireAuth";
-import { searchUsers, updateMyProfile } from "../controllers/user.controller";
+import {
+  resetUserPassword,
+  searchUsers,
+  updateMyProfile,
+} from "../controllers/user.controller";
 
 export const userRouter = Router();
 
@@ -37,6 +41,51 @@ export const userRouter = Router();
  *         description: Usuário logado não é admin
  */
 userRouter.get("/", requireAdmin, asyncHandler(searchUsers));
+
+/**
+ * @openapi
+ * /api/users/{id}/reset-password:
+ *   post:
+ *     summary: Redefine a senha de um aluno (cadastrado por celular) e devolve uma senha provisória
+ *     description: >
+ *       A senha provisória só aparece nesta resposta. O aluno é marcado pra
+ *       trocá-la (`mustChangePassword`) e todas as sessões dele caem.
+ *     tags: [Users]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Senha redefinida
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 temporaryPassword:
+ *                   type: string
+ *               required: [temporaryPassword]
+ *       400:
+ *         description: Id inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Usuário logado não é admin
+ *       404:
+ *         description: Usuário não encontrado
+ *       409:
+ *         description: Conta Google, sem senha
+ */
+userRouter.post(
+  "/:id/reset-password",
+  requireAdmin,
+  asyncHandler(resetUserPassword),
+);
 
 /**
  * @openapi

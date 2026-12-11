@@ -22,8 +22,9 @@ onde/como está implementado. Para a organização do código em si, veja
 
 ## Autenticação e identificação
 
-**Login só com Google**, para aluno e admin — não existe usuário/senha,
-tela de cadastro nem seed de admin. O botão "Fazer login com o Google"
+**Login com Google** (aluno e admin; não existe seed de admin) **ou, só
+para aluno, com celular e senha** (ver "Conta por celular + senha" abaixo).
+O botão "Fazer login com o Google"
 leva a página ao Google, que devolve o login ao backend
 (`POST /api/auth/google/callback`); o backend valida o token contra
 `GOOGLE_CLIENT_ID` (só aceita e-mail verificado), confere que o login foi
@@ -50,6 +51,31 @@ faz upsert do `User` pelo id da conta Google:
   chega com um e-mail que já pertence a outro usuário cadastrado, o login
   é recusado (`409`, "Este e-mail já está vinculado a outra conta
   Google") — não se mescla nem se sobrescreve conta.
+
+**Conta por celular + senha (alternativa ao Google, só aluno):**
+
+- **Cadastro** (`POST /api/auth/register`): nome, celular com DDD (é o
+  identificador da conta), lado preferido, senha (8 a 128 caracteres, sem
+  regra de composição) e aceite do aviso de privacidade. Guardamos a data e a
+  versão do aviso aceito. Celular já cadastrado responde `409`.
+- **Sem e-mail e sempre aluno:** conta por celular nunca é admin (admin entra
+  pelo Google, via `ADMIN_EMAILS`). Não há menores nem inscrição feita pelo
+  admin para quem não tem conta.
+- **O celular não fica em texto no banco:** hash (login) e cópia
+  criptografada (só mostrada mascarada, `(11) 9****-5678`). A senha é
+  guardada com scrypt e salt único por senha. Nada disso vai pro log.
+- **Login** (`POST /api/auth/login-phone`): celular inexistente e senha errada
+  dão a mesma resposta (`401`). 5 senhas erradas seguidas bloqueiam a conta
+  por 15 minutos (`429`); acertar zera a contagem.
+- **Esqueci a senha:** na v1 o aluno fala com a organização, e o admin
+  redefine (`POST /api/users/:id/reset-password`): gera uma senha provisória
+  mostrada uma única vez, derruba todas as sessões do aluno e marca
+  `mustChangePassword` (o front obriga a trocar; o backend não bloqueia as
+  outras rotas por isso). Só vale para conta com senha.
+- **Trocar a senha** (`POST /api/auth/change-password`) exige a senha atual e
+  derruba as sessões dos outros aparelhos.
+- O admin busca aluno por pedaço do nome, e-mail inteiro ou **celular
+  inteiro**; o resultado mostra o celular mascarado.
 
 **O que exige login:**
 

@@ -1,10 +1,18 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
-import { toUserProfile } from "../lib/auth-service";
+import {
+  NoPasswordError,
+  UserNotFoundError,
+  adminResetPassword,
+  toUserProfile,
+} from "../lib/auth-service";
 import { hashEmail } from "../lib/email-crypto";
+import { maskPhone, normalizeBrazilianMobile } from "../lib/phone";
+import { decryptPhone, hashPhone } from "../lib/phone-crypto";
 import {
   searchUsersQuerySchema,
   updateMyProfileSchema,
+  userIdParamSchema,
 } from "../schemas/user.schema";
 
 type UserSearchRow = {
@@ -12,6 +20,7 @@ type UserSearchRow = {
   name: string;
   photoUrl: string | null;
   preferredSide: "LEFT" | "RIGHT" | null;
+  phoneEncrypted: string | null;
 };
 
 // `%` e `_` são curingas no LIKE do Postgres. Escapados aqui (com `!` como
@@ -41,18 +50,56 @@ export async function searchUsers(req: Request, res: Response) {
   const search = result.data.search;
   const pattern = search ? `%${escapeLikePattern(search)}%` : null;
   const emailHash = search?.includes("@") ? hashEmail(search) : null;
+  // Só tenta como celular o que não tem letra (nome com dígitos não vira
+  // busca por número). Qualquer máscara serve.
+  const phone =
+    search && !/[a-z@]/i.test(search) ? normalizeBrazilianMobile(search) : null;
+  const phoneHash = phone ? hashPhone(phone) : null;
 
-  const users = await prisma.$queryRaw<UserSearchRow[]>`
-    SELECT "id", "name", "photoUrl", "preferredSide"
+  const rows = await prisma.$queryRaw<UserSearchRow[]>`
+    SELECT "id", "name", "photoUrl", "preferredSide", "phoneEncrypted"
     FROM "User"
     WHERE ${pattern}::text IS NULL
        OR "name" ILIKE ${pattern} ESCAPE '!'
        OR "emailHash" = ${emailHash}
+       OR "phoneHash" = ${phoneHash}
     ORDER BY "name" ASC
     LIMIT 20
   `;
 
-  res.json(users);
+  // O celular volta só mascarado, pra o admin distinguir homônimos.
+  res.json(
+    rows.map(({ phoneEncrypted, ...user }) => {
+      const decrypted = phoneEncrypted ? decryptPhone(phoneEncrypted) : null;
+      return { ...user, phone: decrypted ? maskPhone(decrypted) : null };
+    }),
+  );
+}
+
+// Admin redefine a senha de um aluno que a esqueceu (v1: sem e-mail/SMS).
+// A senha provisória só aparece nesta resposta.
+export async function resetUserPassword(req: Request, res: Response) {
+  const result = userIdParamSchema.safeParse(req.params);
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  try {
+    const temporaryPassword = await adminResetPassword(result.data.id);
+    res.json({ temporaryPassword });
+  } catch (error) {
+    if (error instanceof UserNotFoundError) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+    if (error instanceof NoPasswordError) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 }
 
 // O próprio usuário editando o perfil: nome exibido e/ou lado preferido

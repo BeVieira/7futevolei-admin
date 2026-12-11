@@ -304,8 +304,34 @@ const options: swaggerJsdoc.Options = {
               description:
                 "Lado da quadra em que o usuário é inscrito; null = ainda não escolheu (não pode se inscrever).",
             },
+            phone: {
+              type: "string",
+              nullable: true,
+              example: "(11) 9****-5678",
+              description:
+                "Celular sempre mascarado; null em conta Google.",
+            },
+            hasPassword: {
+              type: "boolean",
+              description: "Conta por celular tem senha; conta Google não.",
+            },
+            mustChangePassword: {
+              type: "boolean",
+              description:
+                "Senha provisória definida pelo admin: o front obriga a trocar.",
+            },
           },
-          required: ["id", "name", "email", "photoUrl", "role", "preferredSide"],
+          required: [
+            "id",
+            "name",
+            "email",
+            "phone",
+            "photoUrl",
+            "role",
+            "preferredSide",
+            "hasPassword",
+            "mustChangePassword",
+          ],
         },
         UserSearchResult: {
           type: "object",
@@ -318,8 +344,51 @@ const options: swaggerJsdoc.Options = {
               enum: ["LEFT", "RIGHT"],
               nullable: true,
             },
+            phone: {
+              type: "string",
+              nullable: true,
+              example: "(11) 9****-5678",
+              description: "Celular mascarado (só contas por celular).",
+            },
           },
-          required: ["id", "name", "photoUrl", "preferredSide"],
+          required: ["id", "name", "photoUrl", "preferredSide", "phone"],
+        },
+        RegisterInput: {
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 1, maxLength: 100 },
+            phone: {
+              type: "string",
+              example: "(11) 91234-5678",
+              description: "Celular brasileiro com DDD, em qualquer máscara.",
+            },
+            preferredSide: { type: "string", enum: ["LEFT", "RIGHT"] },
+            password: { type: "string", minLength: 8, maxLength: 128 },
+            acceptPrivacyNotice: { type: "boolean", enum: [true] },
+          },
+          required: [
+            "name",
+            "phone",
+            "preferredSide",
+            "password",
+            "acceptPrivacyNotice",
+          ],
+        },
+        PhoneLoginInput: {
+          type: "object",
+          properties: {
+            phone: { type: "string", example: "(11) 91234-5678" },
+            password: { type: "string", maxLength: 128 },
+          },
+          required: ["phone", "password"],
+        },
+        ChangePasswordInput: {
+          type: "object",
+          properties: {
+            currentPassword: { type: "string", maxLength: 128 },
+            newPassword: { type: "string", minLength: 8, maxLength: 128 },
+          },
+          required: ["currentPassword", "newPassword"],
         },
         UpdateMyProfileInput: {
           type: "object",
