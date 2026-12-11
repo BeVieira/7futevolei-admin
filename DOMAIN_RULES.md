@@ -103,11 +103,8 @@ faz upsert do `User` pelo id da conta Google:
 
 **Sem convidado:** o convidado (inscrição só com nome, sem conta) foi
 removido — a migration `remove_guest_enrollments` apagou as inscrições de
-convidado que existiam e tornou `Enrollment.userId` obrigatório. A migration
-não reencaixa ninguém: antes de aplicar em produção, remova pelo app os
-convidados de horários futuros (isso promove a lista de espera e avisa os
-alunos), porque ela apaga o que sobrar. Na `feat/level-based-classes` ela
-também apaga a tabela `Guest`.
+convidado que existiam e tornou `Enrollment.userId` obrigatório. O histórico de inscrições de convidado foi apagado junto (decisão da
+organização), e a tabela `Guest` da `feat/level-based-classes` também.
 
 **Nome exibido = `User.name` atual** (join, não cópia): trocar o nome no
 perfil muda o nome em todas as listas, inclusive em aulas passadas. O nível

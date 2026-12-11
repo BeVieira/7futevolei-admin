@@ -119,20 +119,27 @@ ALTER TABLE "Enrollment" DROP COLUMN "guestCancelTokenHash";
 ALTER TABLE "Enrollment" ADD CONSTRAINT "Enrollment_one_enrollee_check"
 CHECK (num_nonnulls("userId", "guestId", "guestName") = 1);
 
--- Trava de segurança: antes a mesma conta podia estar em duas turmas do
--- mesmo horário; agora é uma inscrição por horário. Se existir, aborta o
--- deploy em vez de escolher sozinho qual inscrição (e comprovante) apagar.
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM "Enrollment"
-    WHERE "userId" IS NOT NULL
-    GROUP BY "timeSlotId", "userId"
-    HAVING COUNT(*) > 1
-  ) THEN
-    RAISE EXCEPTION 'Há contas inscritas em mais de uma turma do mesmo horário; remova as inscrições duplicadas antes de migrar.';
-  END IF;
-END $$;
+-- Antes a mesma conta podia estar em duas turmas do mesmo horário; agora é
+-- uma inscrição por horário. Fica uma por conta/horário: a que tem
+-- comprovante, depois a confirmada, depois a mais antiga. As outras são
+-- apagadas (e seus comprovantes, em cascata). A fila de espera não é
+-- reencaixada aqui: a pessoa já está no horário pela inscrição que ficou.
+DELETE FROM "Enrollment"
+WHERE "id" IN (
+  SELECT "id" FROM (
+    SELECT e."id",
+           ROW_NUMBER() OVER (
+             PARTITION BY e."timeSlotId", e."userId"
+             ORDER BY (r."id" IS NOT NULL) DESC,
+                      (e."status" = 'CONFIRMED') DESC,
+                      e."id"
+           ) AS rn
+    FROM "Enrollment" e
+    LEFT JOIN "Receipt" r ON r."enrollmentId" = e."id"
+    WHERE e."userId" IS NOT NULL
+  ) ranked
+  WHERE rn > 1
+);
 
 -- A fila continua por turma: cada turma antiga virou uma quadra e as
 -- inscrições mantêm o status que tinham nela. Quem estava na lista de

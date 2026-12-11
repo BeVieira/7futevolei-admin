@@ -480,10 +480,11 @@ inscreveu sozinho vira um `Guest` (removido logo depois pela migration
 `remove_guest_enrollments`, abaixo). Duas coisas a saber antes de rodar em
 produção:
 
-- **Aborta** (sem mexer em nada) se a mesma conta estiver inscrita em duas
-  turmas do mesmo dia/início — agora é uma inscrição por horário, e a
-  migration não escolhe sozinha qual apagar. Remova a duplicada e rode de
-  novo.
+- **Apaga duplicadas:** antes a mesma conta podia estar em duas turmas do
+  mesmo dia/início; agora é uma inscrição por horário. Fica uma por
+  conta/horário — a que tem comprovante, depois a confirmada, depois a mais
+  antiga — e as outras são apagadas (com os comprovantes delas). Não
+  reencaixa a lista de espera.
 - **Mantém confirmado × espera** como estava em cada turma antiga (a
   fila continua por turma); quem estava na espera só sai da quadra.
 - Cada inscrição ganha `classLevel` = o nível da turma antiga (a espera
@@ -493,11 +494,11 @@ produção:
 
 ### Migração `20261212120000_remove_guest_enrollments`
 
-Roda depois da migration acima: apaga as inscrições sem conta (`userId`
-nulo: `Guest` e `guestName` legado), dropa o CHECK `Enrollment_one_enrollee_check`,
+Roda depois da migration acima: apaga as inscrições sem conta, inclusive o
+histórico de convidados (`userId` nulo: `Guest` e `guestName` legado), dropa o CHECK `Enrollment_one_enrollee_check`,
 `guestId`/`guestName` e a tabela `Guest`, e torna `userId` obrigatório. Não
-reencaixa a lista de espera: remova os convidados de horários futuros pelo
-app antes de aplicar em produção.
+reencaixa a lista de espera (sem convidados em horários futuros, não faz
+diferença).
 
 ## Documentação OpenAPI
 
