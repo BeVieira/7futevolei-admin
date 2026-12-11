@@ -52,6 +52,11 @@ export const loginWithPhoneSchema = z.object({
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
 });
 
+// Quem tem senha confirma com ela; conta Google não manda nada.
+export const deleteAccountSchema = z.object({
+  password: z.string().max(PASSWORD_MAX_LENGTH).optional(),
+});
+
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
   newPassword: newPasswordSchema,

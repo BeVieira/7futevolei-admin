@@ -4,6 +4,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { requireAuth } from "../lib/requireAuth";
 import {
   changeMyPassword,
+  deleteMyAccount,
   createGoogleLoginNonce,
   loginWithGoogleRedirect,
   loginWithPhoneNumber,
@@ -227,6 +228,49 @@ authRouter.post(
   phoneLoginRateLimit,
   requireAuth,
   asyncHandler(changeMyPassword),
+);
+
+/**
+ * @openapi
+ * /api/auth/account:
+ *   delete:
+ *     summary: Exclui a própria conta (anonimização, LGPD art. 18)
+ *     description: >
+ *       Apaga nome, foto, e-mail, celular, senha e vínculo com o Google;
+ *       remove push, sessões, comprovantes e as inscrições de aulas de hoje
+ *       em diante (promovendo a lista de espera). Inscrições passadas ficam
+ *       ligadas a "Conta removida". Conta com senha confirma com ela. Admin
+ *       não exclui por aqui (403).
+ *     tags: [Auth]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               password:
+ *                 type: string
+ *                 maxLength: 128
+ *     responses:
+ *       204:
+ *         description: Conta excluída e cookies limpos
+ *       400:
+ *         description: Senha incorreta ou corpo inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Conta de admin
+ *       429:
+ *         description: Conta bloqueada por tentativas erradas
+ */
+authRouter.delete(
+  "/account",
+  phoneLoginRateLimit,
+  requireAuth,
+  asyncHandler(deleteMyAccount),
 );
 
 /**

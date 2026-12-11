@@ -763,6 +763,7 @@ celular + senha"). Não depende de redirect: é um POST JSON normal.
   `RequireAuth` mandar tudo pro `/perfil`, onde o card "Trocar senha"
   aparece (só quando `Me.hasPassword`; conta Google não tem senha). O backend
   não impõe isso nas outras rotas, só o front.
+- **`PrivacidadePage`** (`/privacidade`, pública): Política de Privacidade
   (LGPD). O cadastro só linka pra ela (abre em outra aba) e o aceite grava a
   versão. **Preencher `CONTROLLER_NAME` e `CONTACT`** no topo do arquivo antes
   de publicar; mudou o texto, mude `VERSION` aqui e `PRIVACY_NOTICE_VERSION`
@@ -771,6 +772,7 @@ celular + senha"). Não depende de redirect: é um POST JSON normal.
   inteiros) e "Redefinir senha", que mostra a senha provisória uma única vez.
 - O celular só aparece mascarado (`Me.phone`, `UserSearchResult.phone`).
 - **Excluir conta:** card no fim do `/perfil` (não aparece pra admin), com
+  confirmação e, pra conta com senha, a senha (`useDeleteAccount`, que como o
   logout desinscreve o push e limpa o cache). O erro de senha volta como
   400, não 401.
 

@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { PushNotConfiguredError } from "../lib/push-service";
 import { sendReceiptReminders } from "../lib/receipt-reminders";
+import { runRetention } from "../lib/retention";
 
 export async function runReceiptReminders(_req: Request, res: Response) {
   try {
@@ -12,4 +13,8 @@ export async function runReceiptReminders(_req: Request, res: Response) {
     }
     throw error;
   }
+}
+
+export async function runRetentionJob(_req: Request, res: Response) {
+  res.json(await runRetention());
 }

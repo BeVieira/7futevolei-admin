@@ -68,7 +68,18 @@ function changePassword(input: ChangePasswordInput): Promise<Me> {
   }).then(res => handleResponse<Me>(res));
 }
 
+// 204 sem corpo; a senha só vai pra conta que tem senha. Erro de senha vem
+// como 400 (não 401, que o `apiFetch` trataria como sessão vencida).
+function deleteAccount(password?: string): Promise<void> {
+  return apiFetch(`${BASE_URL}/account`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(password ? { password } : {}),
+  }).then(res => handleResponse<void>(res));
+}
+
 export const authApi = {
+  deleteAccount,
   register,
   loginWithPhone,
   changePassword,

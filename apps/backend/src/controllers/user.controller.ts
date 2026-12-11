@@ -59,10 +59,13 @@ export async function searchUsers(req: Request, res: Response) {
   const rows = await prisma.$queryRaw<UserSearchRow[]>`
     SELECT "id", "name", "photoUrl", "preferredSide", "phoneEncrypted"
     FROM "User"
-    WHERE ${pattern}::text IS NULL
-       OR "name" ILIKE ${pattern} ESCAPE '!'
-       OR "emailHash" = ${emailHash}
-       OR "phoneHash" = ${phoneHash}
+    WHERE "deletedAt" IS NULL
+      AND (
+        ${pattern}::text IS NULL
+        OR "name" ILIKE ${pattern} ESCAPE '!'
+        OR "emailHash" = ${emailHash}
+        OR "phoneHash" = ${phoneHash}
+      )
     ORDER BY "name" ASC
     LIMIT 20
   `;

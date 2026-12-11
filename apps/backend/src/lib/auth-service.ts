@@ -274,7 +274,7 @@ export async function registerWithPhone(input: {
 }
 
 // Conta uma senha errada; no limite, bloqueia e zera o contador.
-async function registerFailedAttempt(userId: number): Promise<void> {
+export async function registerFailedAttempt(userId: number): Promise<void> {
   const { failedLoginCount } = await prisma.user.update({
     where: { id: userId },
     data: { failedLoginCount: { increment: 1 } },

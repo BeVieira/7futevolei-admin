@@ -34,6 +34,8 @@ src/
     requireAuth.ts            # middlewares requireAuth / requireAdmin
     requireCronSecret.ts      # middleware das rotas de job (Bearer CRON_SECRET)
     receipt-reminders.ts      # job de lembrete de comprovante (rota + intervalo local)
+    account-service.ts        # exclusão da própria conta (anonimização)
+    retention.ts              # job de retenção: comprovantes antigos e sessões vencidas
   types/
     express.d.ts   # tipa res.locals.user (preenchido pelos middlewares de auth)
   index.ts         # monta o Express app, CORS, /health, /docs, error handler
@@ -481,6 +483,8 @@ Duas proteções na inscrição do aparelho (`POST /push/subscribe`):
 ## Jobs: rota idempotente chamada de fora, não agendador interno
 
 Tarefa periódica (hoje só o lembrete de comprovante) é uma **rota** —
+`POST /api/jobs/receipt-reminders` e `POST /api/jobs/retention` (retenção:
+comprovantes com mais de `RECEIPT_RETENTION_DAYS` dias e sessões vencidas;
 diário basta) — chamadas por um cron externo
 (cron-job.org em produção), não um `setInterval`/`node-cron` no processo.
 O backend pode dormir/reiniciar/ter várias instâncias e o horário do

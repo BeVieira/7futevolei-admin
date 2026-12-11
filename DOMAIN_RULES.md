@@ -347,17 +347,23 @@ instalar o app está no aviso de notificações (iPhone) e no código
 `installService`; um convite novo de instalação (por exemplo depois do
 cadastro) ainda não foi desenhado.
 
+## Dados pessoais: exclusão de conta e retenção (LGPD)
 
+O texto para o usuário é a página pública `/privacidade` (Política de
 Privacidade), linkada no cadastro e no login; o aceite grava a versão
 (`PRIVACY_NOTICE_VERSION`). Ela precisa refletir as regras abaixo.
 
+**Excluir a própria conta** (perfil → "Excluir minha conta", `DELETE
+/api/auth/account`) é **anonimização**: a linha do usuário fica, sem dado
 pessoal, porque as inscrições de aulas passadas dependem dela.
 
+- **Apagado:** nome (vira "Conta removida"), foto, e-mail, celular, senha,
   vínculo com o Google, lado preferido, aceite do aviso, aparelhos de push,
   sessões e **comprovantes** (arquivo e registro — o arquivo costuma trazer
   nome e dados bancários).
 - **Inscrições futuras** (de hoje em diante) são removidas pelo caminho
   normal: promove a lista de espera e avisa quem subiu. **Passadas ficam**,
+  ligadas a "Conta removida" (histórico de presença).
 - **Confirmação:** conta com senha digita a senha (erros contam para o
   bloqueio de login); conta Google confirma na tela. **Admin não exclui por
   aqui** (`403`): o papel vem de `ADMIN_EMAILS` e a conta voltaria a ser
@@ -366,8 +372,10 @@ pessoal, porque as inscrições de aulas passadas dependem dela.
   cria uma conta nova, sem ligação com a antiga. A busca do admin não mostra
   contas excluídas.
 
+**Retenção** (`POST /api/jobs/retention`, cron externo, uma vez por dia):
 
 - **Comprovantes** (arquivo + registro) de aulas com mais de
+  `RECEIPT_RETENTION_DAYS` dias (padrão 365) são apagados; a inscrição fica.
   Se a contabilidade exigir guardar mais, aumente o valor.
 - **Sessões de login vencidas** são apagadas.
 - Nome, celular/e-mail e senha ficam enquanto a conta existir. **Ainda não há

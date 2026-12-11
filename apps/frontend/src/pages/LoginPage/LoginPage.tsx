@@ -176,6 +176,9 @@ export function LoginPage() {
             Criar conta com celular
           </Link>
         </p>
+        <Link to="/privacidade" className="text-action text-xs text-muted">
+          Política de Privacidade
+        </Link>
       </Card>
     </div>
   );

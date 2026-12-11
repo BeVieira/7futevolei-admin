@@ -44,6 +44,10 @@ function logout() {
   return authApi.logout();
 }
 
+function deleteAccount(password?: string) {
+  return authApi.deleteAccount(password);
+}
+
 function register(input: RegisterInput) {
   return authApi.register(input);
 }
@@ -211,6 +215,7 @@ export const authService = {
   getMe,
   logout,
   register,
+  deleteAccount,
   loginWithPhone,
   changePassword,
   isValidPhone,

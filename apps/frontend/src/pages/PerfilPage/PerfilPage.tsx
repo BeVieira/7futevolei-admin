@@ -7,6 +7,7 @@ import {
   enrollmentService,
   authService,
   useChangePassword,
+  useDeleteAccount,
   useGetMe,
   useLogout,
   useUpdateMyName,
@@ -36,6 +37,9 @@ function Perfil({ me }: { me: Me }) {
   const updateNameMutation = useUpdateMyName();
   const updateSideMutation = useUpdateMyPreferredSide();
   const logoutMutation = useLogout();
+  const deleteAccountMutation = useDeleteAccount();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
   const changePasswordMutation = useChangePassword();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -79,6 +83,14 @@ function Perfil({ me }: { me: Me }) {
         },
       },
     );
+  }
+
+  function handleDeleteAccount(e: FormEvent) {
+    e.preventDefault();
+    if (me.hasPassword && !deletePassword) return;
+    deleteAccountMutation.mutate(me.hasPassword ? deletePassword : undefined, {
+      onSuccess: () => navigate("/", { replace: true }),
+    });
   }
 
   function handleLogout() {
@@ -282,6 +294,75 @@ function Perfil({ me }: { me: Me }) {
       >
         {logoutMutation.isPending ? "Saindo..." : "Sair"}
       </Button>
+
+      {me.role !== "ADMIN" && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-base font-semibold text-ink">Excluir minha conta</h2>
+          {confirmingDelete ? (
+            <form onSubmit={handleDeleteAccount} className="flex flex-col gap-3">
+              <p className="text-sm text-muted">
+                Isso apaga seus dados pessoais (nome, celular ou e-mail, senha,
+                foto e comprovantes), cancela suas inscrições em aulas
+                futuras e não dá para desfazer. Aulas passadas ficam na lista
+                como &quot;Conta removida&quot;.
+              </p>
+              {me.hasPassword && (
+                <input
+                  type="password"
+                  aria-label="Sua senha"
+                  placeholder="Digite sua senha para confirmar"
+                  autoComplete="current-password"
+                  maxLength={authService.MAX_PASSWORD_LENGTH}
+                  value={deletePassword}
+                  onChange={e => setDeletePassword(e.target.value)}
+                  className="field text-base"
+                />
+              )}
+              {deleteAccountMutation.isError && (
+                <p className="text-sm text-negative">
+                  {deleteAccountMutation.error.message}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={
+                    deleteAccountMutation.isPending ||
+                    (me.hasPassword && !deletePassword)
+                  }
+                >
+                  {deleteAccountMutation.isPending
+                    ? "Excluindo..."
+                    : "Excluir definitivamente"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    setDeletePassword("");
+                  }}
+                  disabled={deleteAccountMutation.isPending}
+                >
+                  Voltar
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => setConfirmingDelete(true)}
+                className="sm:self-start"
+              >
+                Excluir minha conta
+              </Button>
+            </>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

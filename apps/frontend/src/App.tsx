@@ -7,6 +7,7 @@ import { AdminPage } from "./pages/AdminPage/AdminPage";
 import { AdminReceiptsPage } from "./pages/AdminReceiptsPage/AdminReceiptsPage";
 import { MinhasAulasPage } from "./pages/MinhasAulasPage/MinhasAulasPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage/AdminUsersPage";
+import { PrivacidadePage } from "./pages/PrivacidadePage/PrivacidadePage";
 import { PerfilPage } from "./pages/PerfilPage/PerfilPage";
 
 function App() {
@@ -16,6 +17,7 @@ function App() {
         <Route index element={<PublicPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="cadastro" element={<CadastroPage />} />
+        <Route path="privacidade" element={<PrivacidadePage />} />
         <Route element={<RequireAuth />}>
           <Route path="minhas-aulas" element={<MinhasAulasPage />} />
           <Route path="perfil" element={<PerfilPage />} />

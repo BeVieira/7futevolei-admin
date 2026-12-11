@@ -253,10 +253,15 @@ O banco não guarda o e-mail em texto, só `User.emailHash` (HMAC-SHA256 com
 guardadas num cofre: sem elas o backend não sobe, e trocar faz admin
 perder o papel e o perfil ficar sem e-mail até cada conta logar de novo.
 
+## Retenção de dados (cron)
 
 Além do cron de lembrete de comprovante, agende **uma vez por dia**
+`POST /api/jobs/retention` (mesmo header `Authorization: Bearer
 <CRON_SECRET>`): apaga comprovantes de aulas com mais de
+`RECEIPT_RETENTION_DAYS` dias (padrão 365; opcional no Render) e sessões
 vencidas. Sem o cron nada é apagado automaticamente. A migration
+`account_deletion` adiciona `User.deletedAt` (exclusão de conta por
+anonimização).
 
 ## Celular e senha
 

@@ -1,6 +1,10 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import {
+  AdminAccountDeletionError,
+  deleteOwnAccount,
+} from "../lib/account-service";
+import {
   ACCESS_COOKIE_MAX_AGE_MS,
   ACCESS_COOKIE_NAME,
   AccountLockedError,
@@ -13,6 +17,7 @@ import {
   REFRESH_COOKIE_PATH,
   SessionTokens,
   SessionUser,
+  UserNotFoundError,
   changePassword,
   decodeSessionTokenIgnoringExpiry,
   invalidateSession,
@@ -39,6 +44,7 @@ import {
 import { prisma } from "../lib/prisma";
 import {
   changePasswordSchema,
+  deleteAccountSchema,
   googleRedirectLoginSchema,
   loginWithPhoneSchema,
   registerSchema,
@@ -249,6 +255,42 @@ export async function changeMyPassword(req: Request, res: Response) {
     }
     if (error instanceof NoPasswordError) {
       res.status(409).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+}
+
+// Exclusão da própria conta (anonimização — ver lib/account-service.ts).
+// Derruba a sessão e limpa os cookies.
+export async function deleteMyAccount(req: Request, res: Response) {
+  const result = deleteAccountSchema.safeParse(req.body ?? {});
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  try {
+    await deleteOwnAccount(res.locals.user.id, result.data.password);
+    clearSessionCookies(res);
+    res.status(204).send();
+  } catch (error) {
+    if (error instanceof InvalidCredentialsError) {
+      // 400, não 401: o front trata 401 como sessão caída e desloga.
+      res.status(400).json({ error: "Senha incorreta" });
+      return;
+    }
+    if (error instanceof AccountLockedError) {
+      res.status(429).json({ error: error.message });
+      return;
+    }
+    if (error instanceof AdminAccountDeletionError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof UserNotFoundError) {
+      res.status(404).json({ error: error.message });
       return;
     }
     throw error;

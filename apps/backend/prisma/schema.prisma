@@ -99,6 +99,9 @@ model User {
   // Aceite do aviso de privacidade no cadastro por celular (LGPD art. 9).
   privacyAcceptedAt    DateTime?
   privacyNoticeVersion String?
+  // Conta excluída pelo próprio usuário: a linha fica (as inscrições passadas
+  // dependem dela) mas sem nenhum dado pessoal (ver lib/account-service.ts).
+  deletedAt            DateTime?
   name                 String
   photoUrl             String?
   role                 UserRole           @default(STUDENT)
