@@ -26,5 +26,16 @@ export function RequireAuth() {
     );
   }
 
+  // Senha provisória do admin: só o perfil (onde se troca) fica liberado.
+  if (me.mustChangePassword && location.pathname !== "/perfil") {
+    return (
+      <Navigate
+        to="/perfil"
+        replace
+        state={{ from: location.pathname + location.search }}
+      />
+    );
+  }
+
   return <Outlet />;
 }

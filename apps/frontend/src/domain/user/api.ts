@@ -1,7 +1,7 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
 import { Me } from "@domain/auth/types";
 import { Side } from "@domain/enrollment/types";
-import { UserSearchResult } from "./types";
+import { PasswordResetResult, UserSearchResult } from "./types";
 
 const BASE_URL = `${API_BASE_URL}/users`;
 
@@ -27,4 +27,15 @@ function updateMyPreferredSide(preferredSide: Side): Promise<Me> {
   }).then(res => handleResponse(res));
 }
 
-export const userApi = { searchUsers, updateMyName, updateMyPreferredSide };
+function resetPassword(userId: number): Promise<PasswordResetResult> {
+  return apiFetch(`${BASE_URL}/${userId}/reset-password`, {
+    method: "POST",
+  }).then(res => handleResponse(res));
+}
+
+export const userApi = {
+  searchUsers,
+  updateMyName,
+  updateMyPreferredSide,
+  resetPassword,
+};

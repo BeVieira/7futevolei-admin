@@ -13,6 +13,29 @@ export type Me = {
   // Lado em que o usuário é inscrito em toda turma (escolhido uma vez no
   // perfil); `null` = ainda não escolheu e precisa passar pelo /perfil.
   preferredSide: Side | null;
+  // Celular mascarado ("(11) 9****-5678"); `null` em conta Google.
+  phone: string | null;
+  // Conta por celular tem senha; conta Google não.
+  hasPassword: boolean;
+  // Senha provisória definida pelo admin: precisa trocar antes de usar o app.
+  mustChangePassword: boolean;
+};
+
+export type RegisterInput = {
+  name: string;
+  phone: string;
+  preferredSide: Side;
+  password: string;
+};
+
+export type PhoneLoginInput = {
+  phone: string;
+  password: string;
+};
+
+export type ChangePasswordInput = {
+  currentPassword: string;
+  newPassword: string;
 };
 
 // Começo de uma tentativa de login com Google (POST /auth/google/nonce).

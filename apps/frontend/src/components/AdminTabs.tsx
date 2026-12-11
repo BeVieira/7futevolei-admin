@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 const TABS = [
   { to: "/admin", label: "Turmas" },
   { to: "/admin/cobranca", label: "Cobrança" },
+  { to: "/admin/alunos", label: "Alunos" },
 ];
 
 export function AdminTabs() {

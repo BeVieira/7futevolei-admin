@@ -274,7 +274,7 @@ src/domain/
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
 
-  auth/                 # sessão: usuário logado, login com Google, logout
+  auth/                 # sessão: usuário logado, login com Google ou celular, cadastro, troca de senha, logout
     useCases/
       getMe.ts               # useGetMe — `data: null` = deslogado
       loadGoogleSignIn.ts    # useLoadGoogleSignIn — script do Google
@@ -754,6 +754,36 @@ quando a sessão aparece, navega pra ele (`takeLoginReturnPath`, que lê e
 apaga). Fica no `localStorage`, não no state do router, porque o login sai
 do app e volta numa página nova (ver abaixo). Só caminho interno (`/...`,
 nunca `//...`) é aceito.
+
+## Login e cadastro por celular + senha
+
+Alternativa ao Google, só pra aluno (backend: DOMAIN_RULES.md, "Conta por
+celular + senha"). Não depende de redirect: é um POST JSON normal.
+
+- **`LoginPage`** tem o botão do Google e, abaixo, o formulário de celular e
+  senha (`useLoginWithPhone`), com link pra `/cadastro`. "Esqueceu a senha?"
+  manda falar com a organização (v1: reset feito pelo admin).
+- **`CadastroPage`** (`/cadastro`, pública): nome, celular, lado, senha,
+  confirmação e aceite do aviso de privacidade (`useRegister`). O backend já
+  abre a sessão; a tela segue pro caminho guardado (`takeLoginReturnPath`).
+- `authApi.register`/`loginWithPhone` usam `fetch` direto, **não** `apiFetch`:
+  um 401 ali é "celular ou senha incorretos", não sessão vencida pra renovar.
+  `changePassword` usa `apiFetch` (o backend devolve 400, não 401, pra senha
+  atual errada).
+- **Senha provisória:** `Me.mustChangePassword` (o admin redefiniu) faz a
+  `RequireAuth` mandar tudo pro `/perfil`, onde o card "Trocar senha"
+  aparece (só quando `Me.hasPassword`; conta Google não tem senha). O backend
+  não impõe isso nas outras rotas, só o front.
+  (LGPD). O cadastro só linka pra ela (abre em outra aba) e o aceite grava a
+  versão. **Preencher `CONTROLLER_NAME` e `CONTACT`** no topo do arquivo antes
+  de publicar; mudou o texto, mude `VERSION` aqui e `PRIVACY_NOTICE_VERSION`
+  no backend.
+- **`AdminUsersPage`** (`/admin/alunos`): busca aluno (nome, e-mail ou celular
+  inteiros) e "Redefinir senha", que mostra a senha provisória uma única vez.
+- O celular só aparece mascarado (`Me.phone`, `UserSearchResult.phone`).
+- **Excluir conta:** card no fim do `/perfil` (não aparece pra admin), com
+  logout desinscreve o push e limpa o cache). O erro de senha volta como
+  400, não 401.
 
 ## Login com Google: fluxo de **redirect**, não popup
 

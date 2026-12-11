@@ -7,6 +7,10 @@ function searchUsers(search: string) {
   return userApi.searchUsers(search);
 }
 
+function resetPassword(userId: number) {
+  return userApi.resetPassword(userId);
+}
+
 function updateMyName(name: string) {
   return userApi.updateMyName(name);
 }
@@ -31,6 +35,7 @@ export const userService = {
   searchUsers,
   updateMyName,
   updateMyPreferredSide,
+  resetPassword,
   isValidName,
   initialOf,
   MAX_NAME_LENGTH,

@@ -5,6 +5,8 @@ import {
   Me,
   Side,
   enrollmentService,
+  authService,
+  useChangePassword,
   useGetMe,
   useLogout,
   useUpdateMyName,
@@ -34,6 +36,11 @@ function Perfil({ me }: { me: Me }) {
   const updateNameMutation = useUpdateMyName();
   const updateSideMutation = useUpdateMyPreferredSide();
   const logoutMutation = useLogout();
+  const changePasswordMutation = useChangePassword();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newConfirmation, setNewConfirmation] = useState("");
+  const [passwordChanged, setPasswordChanged] = useState(false);
 
   const nameChanged = name.trim() !== me.name;
 
@@ -47,6 +54,31 @@ function Perfil({ me }: { me: Me }) {
         setSaved(true);
       },
     });
+  }
+
+  const canChangePassword =
+    currentPassword.length > 0 &&
+    authService.isValidPassword(newPassword) &&
+    newPassword === newConfirmation &&
+    !changePasswordMutation.isPending;
+
+  function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    if (!canChangePassword) return;
+    setPasswordChanged(false);
+    changePasswordMutation.mutate(
+      { currentPassword, newPassword },
+      {
+        onSuccess: () => {
+          setCurrentPassword("");
+          setNewPassword("");
+          setNewConfirmation("");
+          setPasswordChanged(true);
+          // Senha provisória trocada: segue pro destino original.
+          if (from) navigate(from, { replace: true });
+        },
+      },
+    );
   }
 
   function handleLogout() {
@@ -70,8 +102,16 @@ function Perfil({ me }: { me: Me }) {
           {me.email && (
             <p className="truncate text-sm text-muted">{me.email}</p>
           )}
+          {me.phone && <p className="truncate text-sm text-muted">{me.phone}</p>}
         </div>
       </div>
+
+      {me.mustChangePassword && (
+        <p className="rounded-md bg-negative-bg p-3 text-sm text-negative">
+          Você entrou com uma senha provisória. Crie uma senha nova para
+          continuar usando o app.
+        </p>
+      )}
 
       <Card className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
@@ -165,6 +205,66 @@ function Perfil({ me }: { me: Me }) {
           </Button>
         </form>
       </Card>
+
+      {me.hasPassword && (
+        <Card>
+          <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
+            <h2 className="text-base font-semibold text-ink">Trocar senha</h2>
+            <input
+              type="password"
+              aria-label="Senha atual"
+              placeholder="Senha atual"
+              autoComplete="current-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={currentPassword}
+              onChange={e => setCurrentPassword(e.target.value)}
+              className="field text-base"
+            />
+            <input
+              type="password"
+              aria-label="Nova senha"
+              placeholder={`Nova senha (mínimo ${authService.MIN_PASSWORD_LENGTH} caracteres)`}
+              autoComplete="new-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+              className="field text-base"
+            />
+            <input
+              type="password"
+              aria-label="Repita a nova senha"
+              placeholder="Repita a nova senha"
+              autoComplete="new-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={newConfirmation}
+              onChange={e => setNewConfirmation(e.target.value)}
+              className="field text-base"
+            />
+            {newConfirmation && newPassword !== newConfirmation && (
+              <p className="text-sm text-negative">
+                As senhas não são iguais.
+              </p>
+            )}
+            {changePasswordMutation.isError && (
+              <p className="text-sm text-negative">
+                {changePasswordMutation.error.message}
+              </p>
+            )}
+            {passwordChanged && (
+              <p className="text-sm text-positive">
+                Senha trocada. Os outros aparelhos foram desconectados.
+              </p>
+            )}
+            <Button
+              type="submit"
+              disabled={!canChangePassword}
+              className="sm:self-end"
+            >
+              {changePasswordMutation.isPending ? "Salvando..." : "Trocar senha"}
+            </Button>
+          </form>
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-2">
         <h2 className="text-base font-semibold text-ink">Notificações</h2>

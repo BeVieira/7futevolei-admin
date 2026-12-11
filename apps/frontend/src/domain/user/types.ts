@@ -7,4 +7,11 @@ export type UserSearchResult = {
   name: string;
   photoUrl: string | null;
   preferredSide: Side | null;
+  // Celular mascarado, só de conta por celular.
+  phone: string | null;
+};
+
+// Resposta do reset de senha pelo admin: a senha provisória aparece uma vez.
+export type PasswordResetResult = {
+  temporaryPassword: string;
 };
