@@ -91,7 +91,7 @@ export function CadastroPage() {
               type="tel"
               inputMode="tel"
               autoComplete="tel-national"
-              placeholder="(11) 91234-5678"
+              placeholder="(21) 91234-5678"
               value={phone}
               onChange={e => setPhone(authService.formatPhoneInput(e.target.value))}
               className="field text-base"
