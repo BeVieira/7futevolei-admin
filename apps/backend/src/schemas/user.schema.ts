@@ -7,6 +7,17 @@ export const updateMyProfileSchema = z
     name: z.string().trim().min(1).max(100).optional(),
     preferredSide: z.enum(["LEFT", "RIGHT"]).optional(),
   })
-  .refine(data => data.name !== undefined || data.preferredSide !== undefined, {
-    message: "Informe o nome ou o lado preferido",
-  });
+  .refine(
+    data => data.name !== undefined || data.preferredSide !== undefined,
+    { message: "Informe o nome ou o lado preferido" },
+  );
+
+export const userIdParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+// Busca do admin ao escolher quem inscrever. Vazio lista os primeiros por
+// ordem alfabética.
+export const searchUsersQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+});

@@ -12,22 +12,18 @@ o produto, não sobre a organização do código.
 src/
   routes/          # Express Router + doc OpenAPI, um arquivo por recurso
     time-slot.routes.ts       # horários (timeSlotRouter) e quadras (courtRouter, /api/courts)
-    student.routes.ts         # alunos do admin: lista contas + convidados, nível, juntar duplicado
-    guest.routes.ts           # convidados do próprio aparelho: consultar e juntar à conta logada
+    student.routes.ts         # alunos do admin: lista as contas e dá o nível a cada uma
     user.routes.ts            # edição do próprio perfil
     job.routes.ts             # jobs chamados pelo cron externo (lembrete de comprovante)
   controllers/     # um handler por endpoint: valida, chama lib/, serializa a resposta
     time-slot.controller.ts
     student.controller.ts
-    guest.controller.ts
   schemas/         # validação de payload com Zod
     time-slot.schema.ts
     student.schema.ts
-    guest.schema.ts
   lib/             # regra de negócio + utilitários compartilhados
     enrollment-service.ts     # inscrever/cancelar/remover; turma por nível, espera por nível, aguardando nível
     time-slot-service.ts      # postar rascunho, editar/excluir horário, acrescentar/editar/remover quadra
-    guest-merge-service.ts    # juntar convidado numa conta/outro convidado (aparelho e duplicados)
     class-session-lock.ts     # cálculo de trava de lista e fim da aula (data + horário)
     class-levels.ts           # os três níveis e a ordem deles
     prisma.ts                 # instância única do PrismaClient
@@ -42,6 +38,8 @@ src/
     requireAuth.ts            # middlewares requireAuth / requireAdmin
     requireCronSecret.ts      # middleware das rotas de job (Bearer CRON_SECRET)
     receipt-reminders.ts      # job de lembrete de comprovante (rota + intervalo local)
+    account-service.ts        # exclusão da própria conta (anonimização)
+    retention.ts              # job de retenção: comprovantes antigos e sessões vencidas
   types/
     express.d.ts   # tipa res.locals.user (preenchido pelos middlewares de auth)
   index.ts         # monta o Express app, CORS, /health, /docs, error handler
@@ -111,7 +109,27 @@ Três peças, cada uma num arquivo de `lib/`:
   busca do admin por e-mail **inteiro** —; e `encryptEmail`/`decryptEmail`
   (AES-256-GCM, `EMAIL_ENCRYPTION_KEY`) em `User.emailEncrypted`, só pra
   devolver o e-mail no perfil (`toUserProfile`). Chaves obrigatórias, o
-  backend não sobe sem.
+  backend não sobe sem. As primitivas (HMAC, AES-GCM, formato
+  `v1:iv:tag:ct`) ficam em **`pii-crypto.ts`**, compartilhadas com o celular.
+- **`phone.ts`, `phone-crypto.ts`** — celular brasileiro: qualquer máscara
+  vira E.164 (`+55DDD9XXXXXXXX`, só celular com DDD) antes de tudo.
+  `hashPhone` (HMAC, `PHONE_HASH_KEY`) em `User.phoneHash` é o identificador
+  do login; `encryptPhone`/`decryptPhone` (`PHONE_ENCRYPTION_KEY`) só pra
+  mostrar mascarado (`maskPhone`). O número nunca vai pro log.
+- **`password-hash.ts`** — scrypt (N=2^15, r=8, p=3) com salt aleatório por
+  senha, formato `scrypt$v1$N$r$p$salt$hash` (`needsRehash` regrava no login
+  se os parâmetros mudarem); `verifyAgainstDummy` gasta o tempo de um scrypt
+  quando o celular não existe. Sem dependência nova.
+- **Conta por celular (`auth-service.ts`)** — `registerWithPhone`,
+  `loginWithPhone` (5 erros seguidos bloqueiam 15 min: `failedLoginCount` +
+  `lockedUntil`; mesma resposta pra celular inexistente e senha errada),
+  `changePassword` (derruba as sessões dos outros aparelhos),
+  `adminResetPassword` (senha provisória aleatória, mostrada uma vez,
+  `mustChangePassword`, derruba todas as sessões). Conta por celular não tem
+  e-mail, logo é sempre `STUDENT`. `mustChangePassword` só é imposto pelo
+  front (limitação conhecida). Rotas: `POST /api/auth/register`,
+  `/login-phone`, `/change-password`, `POST /api/users/:id/reset-password`
+  (admin); a busca do admin também acha por celular inteiro.
 - **`requireAuth.ts`** — os dois middlewares Express. Ambos leem o cookie
   `access_token`, verificam assinatura e conferem `isSessionActive` (o
   `jti` do token ainda é o vigente no banco), respondendo `401` se
@@ -216,20 +234,20 @@ produção está no `DEPLOY.md`.
 
 ### Busca de alunos: SQL cru com escape de LIKE
 
-`GET /api/students` junta contas (`User`) e convidados (`Guest`) num
-`UNION ALL` com `$queryRaw`, `ILIKE ... ESCAPE '!'` e o termo escapado
-(`escapeLikePattern`: `%`, `_` e `!`), em vez do `contains` do Prisma —
-assim o que o admin digita é buscado literalmente. Cada linha traz `kind`
-(`user`/`guest`), o nível e a data do último horário em que a pessoa se
-inscreveu. Sem `search`, devolve até 500 (a tela "Alunos" filtra no
+`GET /api/students` lista as contas (`User`, menos as excluídas) com
+`$queryRaw`, `ILIKE ... ESCAPE '!'` e o termo escapado (`escapeLikePattern`:
+`%`, `_` e `!`), em vez do `contains` do Prisma — assim o que o admin digita
+é buscado literalmente; também acha pelo e-mail ou celular inteiro (hash).
+Cada linha traz o nível, o celular mascarado e a data do último horário em
+que a pessoa se inscreveu. Sem `search`, devolve até 500 (a tela "Alunos" filtra no
 aparelho); com `search`, até 30 (a busca de inscrever).
 
 ### Visão pública × visão do admin no detalhe do horário
 
 `GET /api/time-slots/:id` é público e devolve só nome e lado de cada
 inscrição. O admin usa `GET /api/time-slots/:id/admin` (`requireAdmin`),
-que acrescenta `userId`/`guestId` (os dois null = convidado legado), o
-nível, a quadra montada (`courtId`) e o comprovante. Foi uma rota própria, e não a rota pública lendo a sessão de
+que acrescenta `userId`, o nível, a quadra montada (`courtId`) e o
+comprovante. Foi uma rota própria, e não a rota pública lendo a sessão de
 forma opcional, porque o cookie do access token expira junto com o token
 (5 min): depois disso o navegador simplesmente não manda cookie nenhum, a
 leitura opcional enxergaria um anônimo e devolveria a visão pública **sem
@@ -259,9 +277,9 @@ timeSlotRouter.post(
 ```
 
 `studentRouter` (`/api/students`, tudo `requireAdmin`: lista/busca e
-`PUT /users/:id/level`/`PUT /guests/:id/level`) e `userRouter`
-(`/api/users`: `PATCH /me` — o próprio usuário troca o nome/lado — com
-`requireAuth`) seguem o mesmo padrão.
+`PUT /users/:id/level`) e `userRouter` (`/api/users`: `PATCH /me` — o
+próprio usuário troca o nome/lado — com `requireAuth`; busca e reset de
+senha, `requireAdmin`) seguem o mesmo padrão.
 
 Os middlewares são `async` (conferem `isSessionActive` no banco), mas
 tratam os próprios erros com `try/catch` internamente — por isso não
@@ -358,21 +376,9 @@ solto fora de transação.
 O retry não cobre violação de índice único (`P2002`): duas inscrições da
 mesma pessoa no mesmo horário ao mesmo tempo (clique duplo, duas abas)
 passam as duas pela checagem de "já inscrito" e a segunda bate no
-`@@unique([timeSlotId, userId])` (ou `[timeSlotId, guestId]`).
+`@@unique([timeSlotId, userId])`.
 `enrollInTimeSlot` traduz esse `P2002` pro mesmo `AlreadyEnrolledError`
 (409) da checagem explícita, em vez de deixar virar 500.
-
-### Convidado: o código do aparelho identifica a pessoa
-
-`Guest.deviceTokenHash` é o sha256 de um segredo que só o navegador do
-convidado tem (`createGuestDeviceToken`). A auto-inscrição manda o código
-(`deviceToken`), o controller faz o hash e `enrollInTimeSlot` acha o
-`Guest` por ele — atualizando nome e lado — ou cria um novo com esse hash,
-na mesma transação da inscrição (se a inscrição falhar, o convidado novo
-também não fica). Cancelar e consultar as inscrições do aparelho usam o
-mesmo código. A migration que criou `Guest` copiou o antigo
-`Enrollment.guestCancelTokenHash` (mesmo esquema de hash) pra
-`deviceTokenHash`, então códigos guardados antes continuam valendo.
 
 ### Turma por nível: `placeInTurma` + `promoteWaitlist`
 
@@ -392,8 +398,8 @@ que entrou (`Enrollment.classLevel`). Em `enrollment-service.ts`:
   responde `CourtNotEmptyError` (409).
 - `demoteTurmaOverflow` (capacidade menor): os últimos a entrar na turma
   voltam pra espera do nível.
-- `routeAwaitingEnrollments(tx, who, level)`: ao dar nível a alguém
-  (`PUT /students/.../level`, juntar convidado), as inscrições dele que
+- `routeAwaitingEnrollments(tx, { userId }, level)`: ao dar nível a alguém
+  (`PUT /students/.../level`), as inscrições dele que
   aguardavam nível passam por `placeInTurma`. `routeAwaitingInTimeSlot`
   faz o mesmo pros já classificados de um horário quando ganha uma turma
   do nível deles.
@@ -403,26 +409,14 @@ memória, na ordem do rascunho. O front repete a regra (`aulaService.
 placeInTurma`, pra prévia do rascunho e a dica de "lista de espera") —
 mudou aqui, muda lá.
 
-### Juntar convidado: uma função, dois caminhos
-
-`guest-merge-service.ts` → `mergeGuestInto(tx, guestId, target)`: passa as
-inscrições do convidado pro destino (conta ou outro convidado), menos as de
-horários em que o destino já está (`@@unique([timeSlotId, userId|guestId])`
-— essas ficam no convidado e voltam como `conflicts`); completa nível/lado
-do destino só se estiverem vazios; apaga o convidado se não sobrou
-inscrição (e, entre convidados, passa o `deviceTokenHash` pro destino que
-não tem — depois do delete, porque o hash é único). Usada por
-`POST /api/guests/claim` (usuário logado, pelos códigos do aparelho) e
-`POST /api/students/merge` (admin, duplicados).
-
 ### Postar o rascunho: horários + quadras + inscrições numa transação
 
 `POST /time-slots/bulk` recebe o rascunho do admin (por horário: `courts`
 com o nível de cada quadra e `enrollees` na ordem da fila) e chama
 `createTimeSlotsWithEnrollees`: recusa horário que já existe no dia, valida
-todas as contas e convidados antes de escrever (existe, conta tem
+todas as contas antes de escrever (existe, conta tem
 `preferredSide`, ninguém duas vezes no mesmo horário) e cria horários,
-quadras, convidados novos e inscrições na mesma transação — um erro desfaz
+quadras e inscrições na mesma transação — um erro desfaz
 o lote inteiro, então nunca fica horário publicado pela metade. O status
 (confirmado/espera) é calculado em memória, na ordem do rascunho, e o
 `createdAt` de cada inscrição é escalonado em 1 ms: sem isso todas teriam
@@ -459,7 +453,7 @@ return counters;
 As funções `notifyX` são best-effort: nunca rejeitam (erro vira log, push
 não configurado é ignorado) e o chamador não espera por elas (`void`) — a
 resposta HTTP da inscrição não fica presa ao serviço de push nem falha por
-causa dele. Só `userId` entra (convidado não tem aparelho), e aula que já
+causa dele. O dono da inscrição (`userId`) recebe, e aula que já
 terminou não gera aviso. Um caminho novo que mude status de inscrição
 (promoção, remoção) deve seguir esse mesmo formato.
 
@@ -482,7 +476,8 @@ terminou não gera aviso. Um caminho novo que mude status de inscrição
 Converte dados, não só esquema: cada `ClassSession` vira uma `Court` com o
 mesmo id dentro de um `TimeSlot` (um por dia/início), cada inscrição passa
 pro horário com `courtId` = a turma antiga, e cada convidado que se
-inscreveu sozinho vira um `Guest`. Duas coisas a saber antes de rodar em
+inscreveu sozinho vira um `Guest` (removido logo depois pela migration
+`remove_guest_enrollments`, abaixo). Duas coisas a saber antes de rodar em
 produção:
 
 - **Aborta** (sem mexer em nada) se a mesma conta estiver inscrita em duas
@@ -495,6 +490,14 @@ produção:
   passa a ser por nível); `Court.classLevel` é obrigatório (as turmas
   antigas sempre tiveram nível) e o enum `EnrollmentStatus` ganha
   `AWAITING_LEVEL`.
+
+### Migração `20261212120000_remove_guest_enrollments`
+
+Roda depois da migration acima: apaga as inscrições sem conta (`userId`
+nulo: `Guest` e `guestName` legado), dropa o CHECK `Enrollment_one_enrollee_check`,
+`guestId`/`guestName` e a tabela `Guest`, e torna `userId` obrigatório. Não
+reencaixa a lista de espera: remova os convidados de horários futuros pelo
+app antes de aplicar em produção.
 
 ## Documentação OpenAPI
 
@@ -555,7 +558,9 @@ Duas proteções na inscrição do aparelho (`POST /push/subscribe`):
 ## Jobs: rota idempotente chamada de fora, não agendador interno
 
 Tarefa periódica (hoje só o lembrete de comprovante) é uma **rota** —
-`POST /api/jobs/receipt-reminders` — chamada por um cron externo
+`POST /api/jobs/receipt-reminders` e `POST /api/jobs/retention` (retenção:
+comprovantes com mais de `RECEIPT_RETENTION_DAYS` dias e sessões vencidas;
+diário basta) — chamadas por um cron externo
 (cron-job.org em produção), não um `setInterval`/`node-cron` no processo.
 O backend pode dormir/reiniciar/ter várias instâncias e o horário do
 disparo fica configurado num lugar visível, fora do código.

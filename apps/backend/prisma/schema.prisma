@@ -64,15 +64,12 @@ model Court {
   @@index([timeSlotId])
 }
 
-// Uma inscrição num horário, de exatamente um: usuário logado (`userId`),
-// convidado persistente (`guestId`) ou convidado legado só pelo nome
-// (`guestName`, inscrições anteriores aos convidados persistentes) —
-// garantido pelo enrollment-service e por um CHECK na migration. O nome
-// exibido é sempre o atual do `User`/`Guest` (join), nunca uma cópia.
+// Uma inscrição num horário, sempre de um usuário com conta (`userId`).
+// O nome exibido é sempre o atual do `User` (join), nunca uma cópia.
 // `classLevel` é o nível da turma em que a inscrição entrou (o da pessoa
 // na hora da inscrição — mudar o nível depois só vale pras próximas);
 // `courtId`, a turma, só pra confirmado. Aguardando nível: os dois nulos.
-// `onDelete: Restrict` no usuário/convidado: apagar direto no banco apagaria
+// `onDelete: Restrict` no usuário: apagar direto no banco apagaria
 // as inscrições sem passar pela promoção da lista de espera.
 model Enrollment {
   id                    Int              @id @default(autoincrement())
@@ -81,42 +78,20 @@ model Enrollment {
   court                 Court?           @relation(fields: [courtId], references: [id], onDelete: SetNull)
   courtId               Int?
   classLevel            String?
-  user                  User?            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  userId                Int?
-  guest                 Guest?           @relation(fields: [guestId], references: [id], onDelete: Restrict)
-  guestId               Int?
-  guestName             String?
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userId                Int
   side                  Side
   status                EnrollmentStatus @default(CONFIRMED)
   receiptReminderSentAt DateTime?
   createdAt             DateTime         @default(now())
   receipt               Receipt?
 
-  // Uma inscrição por pessoa por horário. Convidado legado (`guestName`)
-  // fica de fora: no Postgres, NULL nunca colide num índice único.
+  // Uma inscrição por pessoa por horário. Toda inscrição tem conta.
   @@unique([timeSlotId, userId])
-  @@unique([timeSlotId, guestId])
   @@index([timeSlotId, status])
   @@index([timeSlotId, classLevel, side, status])
   @@index([courtId])
   @@index([userId])
-  @@index([guestId])
-}
-
-// Convidado persistente: quem joga sem conta. Guarda nome, lado e o nível
-// que o admin deu, pra não precisar classificar de novo a cada aula.
-// `deviceTokenHash` é o sha256 do código que fica no aparelho de quem se
-// inscreveu sozinho — é o que reconhece a pessoa na próxima inscrição e
-// deixa ela cancelar. Nulo para convidado criado pelo admin.
-model Guest {
-  id              Int          @id @default(autoincrement())
-  name            String
-  side            Side
-  level           String?
-  deviceTokenHash String?      @unique
-  enrollments     Enrollment[]
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
 }
 
 // Conta criada no primeiro login com Google (não existe cadastro nem senha).
@@ -124,27 +99,47 @@ model Guest {
 // nasce do Google mas é editável pelo próprio usuário e não é sobrescrito
 // nos logins seguintes.
 model User {
-  id                Int                @id @default(autoincrement())
-  googleId          String             @unique
+  id                   Int                @id @default(autoincrement())
+  // Conta Google (googleId + e-mail) ou conta por celular+senha (phoneHash +
+  // passwordHash): ao menos uma das duas existe (CHECK na migration
+  // `phone_login`). Conta por celular nunca tem e-mail, então é sempre STUDENT.
+  googleId             String?            @unique
   // O e-mail em texto não fica no banco (ver lib/email-crypto.ts):
   // `emailHash` (HMAC) é pra comparar/buscar, `emailEncrypted` (AES-GCM) é
   // pra mostrar no perfil.
-  emailHash         String             @unique
-  emailEncrypted    String
-  name              String
-  photoUrl          String?
-  role              UserRole           @default(STUDENT)
+  emailHash            String?            @unique
+  emailEncrypted       String?
+  // Mesmo esquema pro celular (ver lib/phone-crypto.ts): `phoneHash` é o
+  // identificador do login, `phoneEncrypted` só pra mostrar mascarado.
+  phoneHash            String?            @unique
+  phoneEncrypted       String?
+  // scrypt com salt por senha (ver lib/password-hash.ts).
+  passwordHash         String?
+  // Senha provisória definida pelo admin: o front obriga a trocar.
+  mustChangePassword   Boolean            @default(false)
+  // Bloqueio por tentativas erradas de senha (ver auth-service.ts).
+  failedLoginCount     Int                @default(0)
+  lockedUntil          DateTime?
+  // Aceite do aviso de privacidade no cadastro por celular (LGPD art. 9).
+  privacyAcceptedAt    DateTime?
+  privacyNoticeVersion String?
+  // Conta excluída pelo próprio usuário: a linha fica (as inscrições passadas
+  // dependem dela) mas sem nenhum dado pessoal (ver lib/account-service.ts).
+  deletedAt            DateTime?
+  name                 String
+  photoUrl             String?
+  role                 UserRole           @default(STUDENT)
   // Lado da quadra que o aluno costuma escolher: só pré-seleciona o
   // formulário de inscrição, cada inscrição continua com o próprio `side`.
-  preferredSide     Side?
+  preferredSide        Side?
   // Nível dado pelo admin (Iniciante/Intermediário/Avançado); nulo = ainda
   // não classificado. O próprio aluno vê no perfil.
-  level             String?
-  sessions          Session[]
-  enrollments       Enrollment[]
-  pushSubscriptions PushSubscription[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  level                String?
+  sessions             Session[]
+  enrollments          Enrollment[]
+  pushSubscriptions    PushSubscription[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 }
 
 // Uma sessão por aparelho/navegador logado (multi-sessão: logar no celular

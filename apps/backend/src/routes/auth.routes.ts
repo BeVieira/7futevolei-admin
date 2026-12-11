@@ -3,11 +3,15 @@ import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAuth } from "../lib/requireAuth";
 import {
+  changeMyPassword,
+  deleteMyAccount,
   createGoogleLoginNonce,
   loginWithGoogleRedirect,
+  loginWithPhoneNumber,
   logout,
   me,
   refresh,
+  register,
 } from "../controllers/auth.controller";
 
 export const authRouter = Router();
@@ -100,6 +104,173 @@ authRouter.post(
   loginRateLimit,
   express.urlencoded({ extended: false }),
   asyncHandler(loginWithGoogleRedirect),
+);
+
+// Cadastro e login por celular: limites por IP (a arena inteira divide um
+// Wi-Fi, então folgados). O freio contra adivinhar a senha de uma conta
+// específica é o bloqueio por conta em `loginWithPhone`, não este limite.
+const registerRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Muitos cadastros. Tente novamente mais tarde." },
+});
+
+const phoneLoginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Muitas tentativas de login. Tente novamente mais tarde." },
+});
+
+/**
+ * @openapi
+ * /api/auth/register:
+ *   post:
+ *     summary: Cadastro por celular + senha (cria conta de aluno e já abre a sessão)
+ *     description: >
+ *       O celular (qualquer máscara, com DDD) é o identificador da conta; só
+ *       o hash e a versão cifrada ficam no banco. A senha é guardada com
+ *       scrypt e salt único. `acceptPrivacyNotice` precisa ser `true`. Conta
+ *       por celular é sempre aluno.
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: "#/components/schemas/RegisterInput"
+ *     responses:
+ *       201:
+ *         description: Conta criada; cookies de sessão gravados
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: "#/components/schemas/UserProfile"
+ *       400:
+ *         description: Dados inválidos (celular, senha de 8 a 128 caracteres, aceite do aviso)
+ *       409:
+ *         description: Já existe conta com esse celular
+ *       429:
+ *         description: Muitos cadastros deste IP
+ */
+authRouter.post("/register", registerRateLimit, asyncHandler(register));
+
+/**
+ * @openapi
+ * /api/auth/login-phone:
+ *   post:
+ *     summary: Login por celular + senha
+ *     description: >
+ *       Celular inexistente e senha errada dão a mesma resposta (401). 5
+ *       senhas erradas seguidas bloqueiam a conta por 15 minutos (429).
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: "#/components/schemas/PhoneLoginInput"
+ *     responses:
+ *       200:
+ *         description: Sessão aberta (cookies gravados)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: "#/components/schemas/UserProfile"
+ *       400:
+ *         description: Corpo inválido
+ *       401:
+ *         description: Celular ou senha incorretos
+ *       429:
+ *         description: Conta bloqueada temporariamente ou limite por IP
+ */
+authRouter.post(
+  "/login-phone",
+  phoneLoginRateLimit,
+  asyncHandler(loginWithPhoneNumber),
+);
+
+/**
+ * @openapi
+ * /api/auth/change-password:
+ *   post:
+ *     summary: Troca a própria senha (derruba as sessões dos outros aparelhos)
+ *     tags: [Auth]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: "#/components/schemas/ChangePasswordInput"
+ *     responses:
+ *       200:
+ *         description: Senha trocada
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: "#/components/schemas/UserProfile"
+ *       400:
+ *         description: Nova senha inválida ou senha atual incorreta
+ *       401:
+ *         description: Não autenticado
+ *       409:
+ *         description: Conta Google, sem senha
+ *       429:
+ *         description: Conta bloqueada por tentativas erradas
+ */
+authRouter.post(
+  "/change-password",
+  phoneLoginRateLimit,
+  requireAuth,
+  asyncHandler(changeMyPassword),
+);
+
+/**
+ * @openapi
+ * /api/auth/account:
+ *   delete:
+ *     summary: Exclui a própria conta (anonimização, LGPD art. 18)
+ *     description: >
+ *       Apaga nome, foto, e-mail, celular, senha e vínculo com o Google;
+ *       remove push, sessões, comprovantes e as inscrições de aulas de hoje
+ *       em diante (promovendo a lista de espera). Inscrições passadas ficam
+ *       ligadas a "Conta removida". Conta com senha confirma com ela. Admin
+ *       não exclui por aqui (403).
+ *     tags: [Auth]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               password:
+ *                 type: string
+ *                 maxLength: 128
+ *     responses:
+ *       204:
+ *         description: Conta excluída e cookies limpos
+ *       400:
+ *         description: Senha incorreta ou corpo inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Conta de admin
+ *       429:
+ *         description: Conta bloqueada por tentativas erradas
+ */
+authRouter.delete(
+  "/account",
+  phoneLoginRateLimit,
+  requireAuth,
+  asyncHandler(deleteMyAccount),
 );
 
 /**

@@ -5,7 +5,7 @@ import { Student } from "@domain/student/types";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-type Vars = { student: Pick<Student, "kind" | "id">; level: ClassLevel | null };
+type Vars = { student: Pick<Student, "id">; level: ClassLevel | null };
 
 async function setStudentLevel({ student, level }: Vars) {
   try {
@@ -29,7 +29,7 @@ export function useSetStudentLevel() {
       );
       queryClient.setQueryData<Student[]>(queryKeys.students.all, current =>
         current?.map(s =>
-          s.kind === student.kind && s.id === student.id ? { ...s, level } : s,
+          s.id === student.id ? { ...s, level } : s,
         ),
       );
       return { previous };

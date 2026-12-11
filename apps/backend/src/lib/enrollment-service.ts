@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "crypto";
 import { Prisma, Side } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isClassSessionLocked } from "./class-session-lock";
@@ -63,13 +62,6 @@ export class UserNotFoundError extends Error {
   }
 }
 
-export class GuestNotFoundError extends Error {
-  constructor(message = "Guest not found") {
-    super(message);
-    this.name = "GuestNotFoundError";
-  }
-}
-
 // O horário não tem turma do nível da pessoa.
 export class LevelNotAvailableError extends Error {
   constructor(message = "Não há turma do seu nível neste horário") {
@@ -114,14 +106,11 @@ export function inSerializableTransaction<T>(
   );
 }
 
-// Destinatários de push das inscrições — convidados (`userId` nulo) ficam de
-// fora, não recebem notificação.
+// Destinatários de push das inscrições.
 export function recipientsOf(
-  enrollments: { id: number; userId: number | null }[],
+  enrollments: { id: number; userId: number }[],
 ): EnrollmentRecipient[] {
-  return enrollments.flatMap(e =>
-    e.userId === null ? [] : [{ enrollmentId: e.id, userId: e.userId }],
-  );
+  return enrollments.map(e => ({ enrollmentId: e.id, userId: e.userId }));
 }
 
 export function totalCapacityOf(courts: { capacity: number }[]): number {
@@ -278,7 +267,7 @@ export async function demoteTurmaOverflow(
  */
 export async function routeAwaitingEnrollments(
   tx: Prisma.TransactionClient,
-  who: { userId: number } | { guestId: number },
+  who: { userId: number },
   level: string,
 ) {
   const awaiting = await tx.enrollment.findMany({
@@ -336,7 +325,7 @@ export async function routeAwaitingInTimeSlot(
     where: {
       timeSlotId,
       status: "AWAITING_LEVEL",
-      OR: [{ user: { level: classLevel } }, { guest: { level: classLevel } }],
+      user: { level: classLevel },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -397,28 +386,13 @@ async function deleteAndPromoteNext(
   return { counters, promoted };
 }
 
-// Quem está sendo inscrito:
-// - um usuário logado (o próprio aluno, ou alguém que o admin escolheu) —
-//   entra no lado do perfil;
-// - um convidado que já existe (`guestId`, escolhido pelo admin na busca) —
-//   no lado dele, ou no `side` informado (que passa a ser o lado dele);
-// - um convidado pelo nome: o admin criando um convidado novo (já pode vir
-//   com o nível), ou o próprio convidado se inscrevendo sem conta. Nesse
-//   caso `deviceTokenHash` é o código do aparelho: se já existe um convidado
-//   com ele, é a mesma pessoa (nome e lado são atualizados); senão nasce um
-//   convidado com esse código.
-export type Enrollee =
-  | { userId: number }
-  | { guestId: number; side?: Side }
-  | {
-      guestName: string;
-      side: Side;
-      level?: string | null;
-      deviceTokenHash?: string;
-    };
+// Quem está sendo inscrito: sempre um usuário com conta (o próprio aluno, ou
+// alguém que o admin escolheu). O lado é o `preferredSide` do perfil
+// (escolhido uma vez). Não existe inscrição sem conta.
+export type Enrollee = { userId: number };
 
 type ResolvedEnrollee = {
-  who: { userId: number } | { guestId: number };
+  who: { userId: number };
   side: Side;
   level: string | null;
 };
@@ -428,72 +402,20 @@ async function resolveEnrollee(
   timeSlotId: number,
   enrollee: Enrollee,
 ): Promise<ResolvedEnrollee> {
-  if ("userId" in enrollee) {
-    const user = await tx.user.findUnique({ where: { id: enrollee.userId } });
-    if (!user) throw new UserNotFoundError();
-    if (!user.preferredSide) throw new PreferredSideMissingError();
-
-    const existing = await tx.enrollment.findFirst({
-      where: { timeSlotId, userId: user.id },
-    });
-    if (existing) throw new AlreadyEnrolledError();
-
-    return {
-      who: { userId: user.id },
-      side: user.preferredSide,
-      level: user.level,
-    };
-  }
-
-  let guest;
-  if ("guestId" in enrollee) {
-    guest = await tx.guest.findUnique({ where: { id: enrollee.guestId } });
-    if (!guest) throw new GuestNotFoundError();
-    if (enrollee.side && enrollee.side !== guest.side) {
-      guest = await tx.guest.update({
-        where: { id: guest.id },
-        data: { side: enrollee.side },
-      });
-    }
-  } else {
-    const known = enrollee.deviceTokenHash
-      ? await tx.guest.findUnique({
-          where: { deviceTokenHash: enrollee.deviceTokenHash },
-        })
-      : null;
-    guest = known
-      ? await tx.guest.update({
-          where: { id: known.id },
-          data: { name: enrollee.guestName, side: enrollee.side },
-        })
-      : await tx.guest.create({
-          data: {
-            name: enrollee.guestName,
-            side: enrollee.side,
-            level: enrollee.level ?? null,
-            deviceTokenHash: enrollee.deviceTokenHash ?? null,
-          },
-        });
-  }
+  const user = await tx.user.findUnique({ where: { id: enrollee.userId } });
+  if (!user) throw new UserNotFoundError();
+  if (!user.preferredSide) throw new PreferredSideMissingError();
 
   const existing = await tx.enrollment.findFirst({
-    where: { timeSlotId, guestId: guest.id },
+    where: { timeSlotId, userId: user.id },
   });
   if (existing) throw new AlreadyEnrolledError();
 
-  return { who: { guestId: guest.id }, side: guest.side, level: guest.level };
-}
-
-// Código secreto que o convidado sem conta guarda no aparelho: identifica o
-// convidado na próxima inscrição e deixa ele cancelar. Só o hash vai pro
-// banco: quem lê o banco não consegue se passar por ninguém.
-export function createGuestDeviceToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString("base64url");
-  return { token, hash: hashGuestDeviceToken(token) };
-}
-
-export function hashGuestDeviceToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
+  return {
+    who: { userId: user.id },
+    side: user.preferredSide,
+    level: user.level,
+  };
 }
 
 export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
@@ -513,10 +435,7 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
 
       const enrollment = await tx.enrollment.create({
         data: { timeSlotId, ...who, side, ...placement },
-        include: {
-          user: { select: { name: true } },
-          guest: { select: { name: true } },
-        },
+        include: { user: { select: { name: true } } },
       });
 
       const counters = await getCounters(tx, timeSlotId);
@@ -526,7 +445,7 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
   } catch (error) {
     // Clique duplo / duas abas: as duas tentativas passam pela checagem de
     // `existing` antes de qualquer uma commitar, e a segunda bate no índice
-    // único (horário, usuário/convidado) — é o mesmo "já inscrito", não 500.
+    // único (horário, usuário) — é o mesmo "já inscrito", não 500.
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
@@ -538,10 +457,8 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
 }
 
 // Auto-cancelamento: do aluno logado (acha a inscrição pela sessão, não por
-// nome) ou do convidado sem conta (pelo hash do código do aparelho).
-// Convidado criado pelo admin não tem código — só o admin remove.
-export type CancelingEnrollee =
-  { userId: number } | { guestDeviceTokenHash: string };
+// nome).
+export type CancelingEnrollee = { userId: number };
 
 export async function cancelEnrollment(
   timeSlotId: number,
@@ -560,9 +477,7 @@ export async function cancelEnrollment(
       const enrollment = await tx.enrollment.findFirst({
         where: {
           timeSlotId,
-          ...("userId" in canceling
-            ? { userId: canceling.userId }
-            : { guest: { deviceTokenHash: canceling.guestDeviceTokenHash } }),
+          userId: canceling.userId,
         },
       });
 

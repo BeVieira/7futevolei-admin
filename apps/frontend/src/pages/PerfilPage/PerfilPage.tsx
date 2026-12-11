@@ -5,6 +5,9 @@ import {
   Me,
   Side,
   enrollmentService,
+  authService,
+  useChangePassword,
+  useDeleteAccount,
   useGetMe,
   useLogout,
   useUpdateMyName,
@@ -34,6 +37,14 @@ function Perfil({ me }: { me: Me }) {
   const updateNameMutation = useUpdateMyName();
   const updateSideMutation = useUpdateMyPreferredSide();
   const logoutMutation = useLogout();
+  const deleteAccountMutation = useDeleteAccount();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const changePasswordMutation = useChangePassword();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newConfirmation, setNewConfirmation] = useState("");
+  const [passwordChanged, setPasswordChanged] = useState(false);
 
   const nameChanged = name.trim() !== me.name;
 
@@ -46,6 +57,39 @@ function Perfil({ me }: { me: Me }) {
         setName(updated.name);
         setSaved(true);
       },
+    });
+  }
+
+  const canChangePassword =
+    currentPassword.length > 0 &&
+    authService.isValidPassword(newPassword) &&
+    newPassword === newConfirmation &&
+    !changePasswordMutation.isPending;
+
+  function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    if (!canChangePassword) return;
+    setPasswordChanged(false);
+    changePasswordMutation.mutate(
+      { currentPassword, newPassword },
+      {
+        onSuccess: () => {
+          setCurrentPassword("");
+          setNewPassword("");
+          setNewConfirmation("");
+          setPasswordChanged(true);
+          // Senha provisória trocada: segue pro destino original.
+          if (from) navigate(from, { replace: true });
+        },
+      },
+    );
+  }
+
+  function handleDeleteAccount(e: FormEvent) {
+    e.preventDefault();
+    if (me.hasPassword && !deletePassword) return;
+    deleteAccountMutation.mutate(me.hasPassword ? deletePassword : undefined, {
+      onSuccess: () => navigate("/", { replace: true }),
     });
   }
 
@@ -70,8 +114,16 @@ function Perfil({ me }: { me: Me }) {
           {me.email && (
             <p className="truncate text-sm text-muted">{me.email}</p>
           )}
+          {me.phone && <p className="truncate text-sm text-muted">{me.phone}</p>}
         </div>
       </div>
+
+      {me.mustChangePassword && (
+        <p className="rounded-md bg-negative-bg p-3 text-sm text-negative">
+          Você entrou com uma senha provisória. Crie uma senha nova para
+          continuar usando o app.
+        </p>
+      )}
 
       <Card className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
@@ -182,6 +234,66 @@ function Perfil({ me }: { me: Me }) {
         </form>
       </Card>
 
+      {me.hasPassword && (
+        <Card>
+          <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
+            <h2 className="text-base font-semibold text-ink">Trocar senha</h2>
+            <input
+              type="password"
+              aria-label="Senha atual"
+              placeholder="Senha atual"
+              autoComplete="current-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={currentPassword}
+              onChange={e => setCurrentPassword(e.target.value)}
+              className="field text-base"
+            />
+            <input
+              type="password"
+              aria-label="Nova senha"
+              placeholder={`Nova senha (mínimo ${authService.MIN_PASSWORD_LENGTH} caracteres)`}
+              autoComplete="new-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+              className="field text-base"
+            />
+            <input
+              type="password"
+              aria-label="Repita a nova senha"
+              placeholder="Repita a nova senha"
+              autoComplete="new-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={newConfirmation}
+              onChange={e => setNewConfirmation(e.target.value)}
+              className="field text-base"
+            />
+            {newConfirmation && newPassword !== newConfirmation && (
+              <p className="text-sm text-negative">
+                As senhas não são iguais.
+              </p>
+            )}
+            {changePasswordMutation.isError && (
+              <p className="text-sm text-negative">
+                {changePasswordMutation.error.message}
+              </p>
+            )}
+            {passwordChanged && (
+              <p className="text-sm text-positive">
+                Senha trocada. Os outros aparelhos foram desconectados.
+              </p>
+            )}
+            <Button
+              type="submit"
+              disabled={!canChangePassword}
+              className="sm:self-end"
+            >
+              {changePasswordMutation.isPending ? "Salvando..." : "Trocar senha"}
+            </Button>
+          </form>
+        </Card>
+      )}
+
       <Card className="flex flex-col gap-2">
         <h2 className="text-base font-semibold text-ink">Notificações</h2>
         <PushNotificationsControl />
@@ -198,6 +310,75 @@ function Perfil({ me }: { me: Me }) {
       >
         {logoutMutation.isPending ? "Saindo..." : "Sair"}
       </Button>
+
+      {me.role !== "ADMIN" && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-base font-semibold text-ink">Excluir minha conta</h2>
+          {confirmingDelete ? (
+            <form onSubmit={handleDeleteAccount} className="flex flex-col gap-3">
+              <p className="text-sm text-muted">
+                Isso apaga seus dados pessoais (nome, celular ou e-mail, senha,
+                foto e comprovantes), cancela suas inscrições em aulas
+                futuras e não dá para desfazer. Aulas passadas ficam na lista
+                como &quot;Conta removida&quot;.
+              </p>
+              {me.hasPassword && (
+                <input
+                  type="password"
+                  aria-label="Sua senha"
+                  placeholder="Digite sua senha para confirmar"
+                  autoComplete="current-password"
+                  maxLength={authService.MAX_PASSWORD_LENGTH}
+                  value={deletePassword}
+                  onChange={e => setDeletePassword(e.target.value)}
+                  className="field text-base"
+                />
+              )}
+              {deleteAccountMutation.isError && (
+                <p className="text-sm text-negative">
+                  {deleteAccountMutation.error.message}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={
+                    deleteAccountMutation.isPending ||
+                    (me.hasPassword && !deletePassword)
+                  }
+                >
+                  {deleteAccountMutation.isPending
+                    ? "Excluindo..."
+                    : "Excluir definitivamente"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    setDeletePassword("");
+                  }}
+                  disabled={deleteAccountMutation.isPending}
+                >
+                  Voltar
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => setConfirmingDelete(true)}
+                className="sm:self-start"
+              >
+                Excluir minha conta
+              </Button>
+            </>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

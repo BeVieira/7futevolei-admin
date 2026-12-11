@@ -1,5 +1,10 @@
 import { authApi } from "./api";
-import { Me } from "./types";
+import {
+  ChangePasswordInput,
+  Me,
+  PhoneLoginInput,
+  RegisterInput,
+} from "./types";
 
 const GOOGLE_CLIENT_ID: string = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? "";
 const GOOGLE_SCRIPT_URL = "https://accounts.google.com/gsi/client";
@@ -8,12 +13,6 @@ const GOOGLE_SCRIPT_URL = "https://accounts.google.com/gsi/client";
 // do router) porque o fluxo de redirect sai do app pro Google e volta numa
 // página nova.
 const RETURN_PATH_STORAGE_KEY = "7futevolei:login-return-path";
-
-// Convite "crie sua conta" mostrado a quem não está logado ao tocar em
-// "Quero participar", antes da inscrição. "Agora não" vale até fechar o
-// navegador (`sessionStorage`): quem se inscreve em dois horários seguidos
-// não vê o convite de novo, mas na próxima visita vê.
-const SIGNUP_INVITE_DISMISSED_KEY = "7futevolei:signup-invite-dismissed";
 
 // Só o pedaço da API do Google Identity Services que usamos — o script é
 // carregado em runtime, não vem de pacote com tipos.
@@ -48,6 +47,52 @@ function getMe() {
 
 function logout() {
   return authApi.logout();
+}
+
+function deleteAccount(password?: string) {
+  return authApi.deleteAccount(password);
+}
+
+function register(input: RegisterInput) {
+  return authApi.register(input);
+}
+
+function loginWithPhone(input: PhoneLoginInput) {
+  return authApi.loginWithPhone(input);
+}
+
+function changePassword(input: ChangePasswordInput) {
+  return authApi.changePassword(input);
+}
+
+// Mesmas regras do backend (celular brasileiro com DDD, senha 8 a 128), pra
+// a tela desabilitar o envio antes de mandar o que seria recusado.
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+
+function phoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, "");
+  if (digits.length > 11 && digits.startsWith("55")) digits = digits.slice(2);
+  return digits.slice(0, 11);
+}
+
+function isValidPhone(value: string): boolean {
+  return /^[1-9][1-9]9\d{8}$/.test(phoneDigits(value));
+}
+
+// Máscara enquanto digita: "(11) 91234-5678".
+function formatPhoneInput(value: string): string {
+  const d = phoneDigits(value);
+  if (d.length <= 2) return d;
+  if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+function isValidPassword(password: string): boolean {
+  return (
+    password.length >= MIN_PASSWORD_LENGTH &&
+    password.length <= MAX_PASSWORD_LENGTH
+  );
 }
 
 function isAdmin(me: Me | null | undefined): boolean {
@@ -155,24 +200,6 @@ function takeLoginReturnPath(): string {
   }
 }
 
-// `sessionStorage` pode lançar (modo privado/bloqueado): aí o convite só
-// aparece a cada "Quero participar", sem prejuízo.
-function isSignupInviteDismissed(): boolean {
-  try {
-    return sessionStorage.getItem(SIGNUP_INVITE_DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function dismissSignupInvite(): void {
-  try {
-    sessionStorage.setItem(SIGNUP_INVITE_DISMISSED_KEY, "1");
-  } catch {
-    // best-effort
-  }
-}
-
 // Códigos que o callback do backend devolve em `/login?erro=<código>`.
 function loginErrorMessage(code: string): string {
   switch (code) {
@@ -192,13 +219,20 @@ function loginErrorMessage(code: string): string {
 export const authService = {
   getMe,
   logout,
+  register,
+  deleteAccount,
+  loginWithPhone,
+  changePassword,
+  isValidPhone,
+  formatPhoneInput,
+  isValidPassword,
+  MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH,
   isAdmin,
   loadGoogleSignIn,
   startGoogleLogin,
   renderGoogleSignInButton,
   rememberLoginReturnPath,
   takeLoginReturnPath,
-  isSignupInviteDismissed,
-  dismissSignupInvite,
   loginErrorMessage,
 };

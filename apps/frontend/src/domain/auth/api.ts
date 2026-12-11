@@ -1,5 +1,11 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
-import { GoogleLoginAttempt, Me } from "./types";
+import {
+  ChangePasswordInput,
+  GoogleLoginAttempt,
+  Me,
+  PhoneLoginInput,
+  RegisterInput,
+} from "./types";
 
 const BASE_URL = `${API_BASE_URL}/auth`;
 
@@ -35,7 +41,48 @@ function getGoogleLoginCallbackUrl(): string {
   return `${window.location.origin}/api/auth/google/callback`;
 }
 
+// Cadastro e login por celular usam `fetch` direto (não `apiFetch`): um 401
+// aqui é "celular ou senha incorretos", não sessão vencida pra renovar.
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return fetch(`${BASE_URL}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(res => handleResponse<T>(res));
+}
+
+function register(input: RegisterInput): Promise<Me> {
+  return postJson("/register", { ...input, acceptPrivacyNotice: true });
+}
+
+function loginWithPhone(input: PhoneLoginInput): Promise<Me> {
+  return postJson("/login-phone", input);
+}
+
+function changePassword(input: ChangePasswordInput): Promise<Me> {
+  return apiFetch(`${BASE_URL}/change-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  }).then(res => handleResponse<Me>(res));
+}
+
+// 204 sem corpo; a senha só vai pra conta que tem senha. Erro de senha vem
+// como 400 (não 401, que o `apiFetch` trataria como sessão vencida).
+function deleteAccount(password?: string): Promise<void> {
+  return apiFetch(`${BASE_URL}/account`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(password ? { password } : {}),
+  }).then(res => handleResponse<void>(res));
+}
+
 export const authApi = {
+  deleteAccount,
+  register,
+  loginWithPhone,
+  changePassword,
   getMe,
   logout,
   createGoogleLoginAttempt,

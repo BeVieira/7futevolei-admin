@@ -13,26 +13,23 @@ onde/como está implementado. Para a organização do código em si, veja
 - **`Court`** (turma/quadra): uma turma de um horário, **exclusiva de um
   nível** (`Iniciante`/`Intermediário`/`Avançado`) e com uma capacidade
   (padrão 8, metade por lado, editável). A vaga e a fila são da turma.
-- **`User`** (conta): criada no primeiro login com Google — nome, e-mail,
-  foto do Google, papel (`STUDENT` ou `ADMIN`) e o **nível** dado pelo
-  admin. Ver "Autenticação e identificação" e "Níveis".
-- **`Guest`** (convidado): quem joga sem conta — nome, lado e o **nível**
-  dado pelo admin. Persistente: o admin classifica uma vez e vale pras
-  próximas aulas. Ver "Convidado".
-- **`Enrollment`** (inscrição): num horário, de exatamente um entre uma
-  **conta** (`userId`), um **convidado** (`guestId`) ou um **convidado
-  legado** só pelo nome (`guestName` — inscrições feitas pelo admin antes
-  dos convidados cadastrados). Mais um lado da quadra (`LEFT`/`RIGHT`), um
-  status (`CONFIRMED` numa turma, `WAITLISTED` na espera de um nível, ou
-  `AWAITING_LEVEL` sem nível ainda), o nível da turma em que entrou
-  (`classLevel`) e a turma (`courtId`, só confirmado). Conta e convidado
-  têm no máximo uma inscrição por horário (uma segunda tentativa responde
-  `409`).
+- **`User`** (conta): criada no primeiro login com Google ou no cadastro por
+  celular + senha — nome, papel (`STUDENT` ou `ADMIN`), o **nível** dado pelo
+  admin e, conforme o caso, e-mail/foto do Google ou celular. Ver
+  "Autenticação e identificação" e "Níveis".
+- **`Enrollment`** (inscrição): num horário, sempre de um **usuário**
+  (`userId`, não nulo) — não existe inscrição sem conta. Mais um lado da
+  quadra (`LEFT`/`RIGHT`), um status (`CONFIRMED` numa turma, `WAITLISTED` na
+  espera de um nível, ou `AWAITING_LEVEL` sem nível ainda), o nível da turma
+  em que entrou (`classLevel`) e a turma (`courtId`, só confirmado). Um
+  usuário tem no máximo uma inscrição por horário (uma segunda tentativa
+  responde `409`).
 
 ## Autenticação e identificação
 
-**Login só com Google**, para aluno e admin — não existe usuário/senha,
-tela de cadastro nem seed de admin. O botão "Fazer login com o Google"
+**Login com Google** (aluno e admin; não existe seed de admin) **ou, só
+para aluno, com celular e senha** (ver "Conta por celular + senha" abaixo).
+O botão "Fazer login com o Google"
 leva a página ao Google, que devolve o login ao backend
 (`POST /api/auth/google/callback`); o backend valida o token contra
 `GOOGLE_CLIENT_ID` (só aceita e-mail verificado), confere que o login foi
@@ -60,83 +57,62 @@ faz upsert do `User` pelo id da conta Google:
   é recusado (`409`, "Este e-mail já está vinculado a outra conta
   Google") — não se mescla nem se sobrescreve conta.
 
+**Conta por celular + senha (alternativa ao Google, só aluno):**
+
+- **Cadastro** (`POST /api/auth/register`): nome, celular com DDD (é o
+  identificador da conta), lado preferido, senha (8 a 128 caracteres, sem
+  regra de composição) e aceite do aviso de privacidade. Guardamos a data e a
+  versão do aviso aceito. Celular já cadastrado responde `409`.
+- **Sem e-mail e sempre aluno:** conta por celular nunca é admin (admin entra
+  pelo Google, via `ADMIN_EMAILS`). Não há menores nem inscrição feita pelo
+  admin para quem não tem conta.
+- **O celular não fica em texto no banco:** hash (login) e cópia
+  criptografada (só mostrada mascarada, `(11) 9****-5678`). A senha é
+  guardada com scrypt e salt único por senha. Nada disso vai pro log.
+- **Login** (`POST /api/auth/login-phone`): celular inexistente e senha errada
+  dão a mesma resposta (`401`). 5 senhas erradas seguidas bloqueiam a conta
+  por 15 minutos (`429`); acertar zera a contagem.
+- **Esqueci a senha:** na v1 o aluno fala com a organização, e o admin
+  redefine (`POST /api/users/:id/reset-password`): gera uma senha provisória
+  mostrada uma única vez, derruba todas as sessões do aluno e marca
+  `mustChangePassword` (o front obriga a trocar; o backend não bloqueia as
+  outras rotas por isso). Só vale para conta com senha.
+- **Trocar a senha** (`POST /api/auth/change-password`) exige a senha atual e
+  derruba as sessões dos outros aparelhos.
+- O admin busca aluno por pedaço do nome, e-mail inteiro ou **celular
+  inteiro**; o resultado mostra o celular mascarado.
+
 **O que exige login:**
 
 - **Público (sem login):** ver datas, turmas, vagas, nomes dos inscritos e
-  a lista de espera — só os nomes: a visão pública não diz quem é
-  convidado nem mostra comprovantes. E **se inscrever como convidado**, só
-  com nome e lado (ver "Convidado sem conta" abaixo).
+  a lista de espera — só os nomes: a visão pública não mostra
+  comprovantes. **Inscrever-se exige conta:** "Entrar para participar" leva
+  ao login (que oferece criar conta com o celular) e volta pra mesma turma.
 - **Qualquer usuário logado:** se inscrever, cancelar a própria inscrição,
   ver "minhas aulas" e enviar comprovante — sempre **da própria conta**: a
   identidade vem da sessão, nunca de um nome digitado. Comprovante só é
-  aceito para inscrição do próprio usuário (de outro, ou de convidado,
-  responde `404`). Sem sessão, essas rotas respondem `401`. "Minhas aulas"
+  aceito para inscrição do próprio usuário (de outro responde `404`). Sem sessão, essas rotas respondem `401`. "Minhas aulas"
   e o perfil mandam pro login e voltam pra mesma tela depois; as telas do
   admin, logado como aluno, voltam pra tela inicial.
 - **Só admin:** criar/editar/excluir horário e turma, remover inscrição,
-  inscrever alguém (uma conta ou um convidado já cadastrado, escolhidos
-  pela mesma busca, ou um convidado novo pelo nome), dar o nível de cada
-  aluno, ver os comprovantes, o nível e quem é convidado nos horários, e
-  aprovar/negar comprovante. Sem sessão `401`; com sessão de aluno `403`.
+  inscrever alguém (um usuário cadastrado, escolhido por busca de nome,
+  e-mail ou celular completos), dar o nível de cada aluno, ver os
+  comprovantes e o nível nos horários, e aprovar/negar comprovante. Quem não
+  tem conta não é inscrito: precisa se cadastrar. Sem sessão `401`; com
+  sessão de aluno `403`.
 
-**Convidado:** quem joga sem conta. É uma pessoa cadastrada (`Guest`:
-nome, lado e nível), criada na primeira inscrição — pelo admin ("Convidado
-novo" no formulário de inscrever) ou pela própria pessoa (abaixo). Ocupa
-vaga e entra na fila igual a qualquer inscrição, mas não recebe
-notificação e não tem tela de comprovante (o pagamento é tratado por fora
-com o professor). O admin remove qualquer convidado de um horário.
+**Sem convidado:** o convidado (inscrição só com nome, sem conta) foi
+removido — a migration `remove_guest_enrollments` apagou as inscrições de
+convidado que existiam e tornou `Enrollment.userId` obrigatório. A migration
+não reencaixa ninguém: antes de aplicar em produção, remova pelo app os
+convidados de horários futuros (isso promove a lista de espera e avisa os
+alunos), porque ela apaga o que sobrar. Na `feat/level-based-classes` ela
+também apaga a tabela `Guest`.
 
-- **Classificado uma vez:** o nível do convidado fica no cadastro dele.
-  Na próxima aula, o admin acha o mesmo convidado na busca de inscrever (já
-  com o nível), e quem se inscreve sozinho é reconhecido pelo aparelho
-  (abaixo) — nos dois casos, sem classificar de novo.
-- **Convidado legado:** inscrições de convidado feitas pelo admin antes dos
-  convidados cadastrados ficaram só com o nome (`guestName`): não têm
-  nível, não aparecem em "Alunos" e não são reconhecidas depois.
+**Nome exibido = `User.name` atual** (join, não cópia): trocar o nome no
+perfil muda o nome em todas as listas, inclusive em aulas passadas. O nível
+aparece **só na visão do admin**.
 
-**Convidado sem conta (auto-inscrição):** na tela pública, quem não está
-logado clica "Quero participar", vê antes o convite pra criar a conta (ver
-"Convite para criar conta") e, escolhendo "Agora não", preenche **nome e
-lado** (o lado é escolhido a cada inscrição, já que não há perfil; o
-aparelho lembra o último nome/lado pra pré-preencher). A inscrição segue as
-mesmas regras de vaga por lado, lista de espera, nível e aviso de lista
-trancada.
-
-- **Reconhecido pelo aparelho:** a primeira inscrição devolve um **código
-  do aparelho**, guardado no navegador (o banco guarda só o hash dele). As
-  próximas inscrições mandam esse código, e o backend reconhece o mesmo
-  convidado — com o nível que o admin já deu — atualizando nome e lado
-  pelo que foi digitado. Outro aparelho, ou dados do navegador apagados,
-  perde o código: a próxima inscrição nasce como um convidado novo (sem
-  nível), que o admin vê em "Alunos".
-- **Cancelar só pelo mesmo aparelho:** com o código, o aparelho mostra
-  "você está inscrito/na lista de espera" no card do horário e oferece
-  "Cancelar minha vaga" — respeitando a trava, como o aluno logado. Sem o
-  código, só o admin remove. Convidado criado pelo admin nunca tem código.
-- **Uma vez por horário:** o mesmo convidado (mesmo aparelho) não se
-  inscreve duas vezes no mesmo horário (`409`).
-- **Virou conta? Junta.** Quem se inscreveu sem conta e depois loga **no
-  mesmo aparelho** vê, na tela inicial, "Você já jogou como convidado
-  neste aparelho?" com o nome do convidado e duas opções:
-  - **"Juntar ao meu perfil"**: as inscrições do convidado passam pra
-    conta (com o lado em que foram feitas), e o nível e o lado do
-    convidado completam o perfil se a conta ainda não tiver os seus. O
-    convidado deixa de existir. Inscrição num horário em que a conta já
-    está inscrita fica no convidado (não dá pra ter duas vagas no mesmo
-    horário) — o aviso pede pra cancelar a que sobrar.
-  - **"Não sou eu"** (aparelho emprestado): não pergunta mais naquele
-    aparelho; a vaga de convidado continua aparecendo e cancelável ali.
-
-  É perguntado, e não automático, porque o aparelho pode ser de outra
-  pessoa.
-- **Limite por IP:** inscrição e cancelamento de convidado aceitam 60
-  tentativas por IP a cada 15 minutos (folgado: a turma pode estar toda no
-  Wi-Fi da arena), só pra segurar um loop enchendo turmas de nomes falsos.
-
-**Nome exibido = nome atual** (join, não cópia): trocar o nome no perfil
-muda o nome em todas as listas, inclusive em aulas passadas. Convidado
-aparece com o nome do cadastro dele (o último digitado); a etiqueta
-"convidado" e o nível aparecem **só na visão do admin**.
 
 ### Perfil
 
@@ -182,39 +158,25 @@ Verificação/aprovação de comprovante continua sendo feita por uma pessoa
 
 ## Níveis
 
-Todo aluno — conta ou convidado — tem um nível (`Iniciante`,
-`Intermediário`, `Avançado`) **dado pelo admin**, ou ainda não tem ("sem
-nível"). O nível fica no cadastro: o admin classifica **uma vez** e vale
-pras próximas aulas — a conta carrega o nível, e o convidado também (pelo
-aparelho, ou escolhido pelo admin na busca). O aluno com conta vê o
+Todo aluno tem um nível (`Iniciante`, `Intermediário`, `Avançado`) **dado
+pelo admin**, ou ainda não tem ("sem nível"). O nível fica na conta: o
+admin classifica **uma vez** e vale pras próximas aulas. O aluno vê o
 próprio nível no perfil.
 
 - **Onde o admin classifica:**
-  - na aba **"Alunos"** — contas e convidados numa lista só, com chips de
-    filtro e contagem ("Sem nível", cada nível, "Todos") e busca por nome.
+  - na aba **"Alunos"** — as contas numa lista só, com chips de filtro e
+    contagem ("Sem nível", cada nível, "Todos") e busca por nome.
     Abre em "Sem nível", com quem se inscreveu mais recentemente primeiro.
     Cada linha tem os três níveis em botões; **um toque salva**. Tocar no
     nível já marcado volta pra "sem nível". Quem acabou de ser classificado
     continua na lista atual até trocar de filtro/busca, pra conferir e
     corrigir um toque errado;
-  - no **card do horário**, na seção **"Aguardando nível"** (ver abaixo);
-  - ao criar um **convidado novo** no formulário de inscrever (nível
-    opcional).
+  - no **card do horário**, na seção **"Aguardando nível"** (ver abaixo).
 - **Onde o admin vê:** cada inscrito, nos horários, no rascunho e na busca
   de inscrever, aparece com a etiqueta do nível (ou "sem nível", em
   destaque de aviso).
 - **Mudar o nível de alguém** só vale pras **próximas** inscrições: quem já
   está numa turma ou na espera continua onde está.
-- **Duplicados:** o mesmo aluno pode acabar com dois cadastros (convidado
-  que se inscreveu de outro aparelho, ou que criou a conta em outro
-  aparelho). Em "Alunos", o card **"Possíveis duplicados"** junta pares com
-  o mesmo nome (primeiro + último nome, sem acento nem maiúscula) em que
-  pelo menos um é convidado. **"Juntar"** passa as inscrições e o nível do
-  convidado pra conta (ou, entre dois convidados, pro que tem nível — ou
-  jogou mais recentemente), com a mesma regra de conflito de horário de
-  "Virou conta? Junta". **"Não é a mesma pessoa"** esconde o par naquele
-  navegador. Duas contas com o mesmo nome nunca são sugeridas (conta não
-  é juntada).
 
 ## Turmas e inscrição
 
@@ -289,9 +251,8 @@ Criar os horários de um dia tem duas etapas:
    só no navegador do admin. Nenhum aluno vê esses horários.
 2. **No rascunho** (fim da página), cada horário é um card: o admin
    acrescenta/remove turmas (de 1 a 8), muda o nível de cada uma, remove o
-   horário inteiro, acrescenta um horário novo e inscreve contas,
-   convidados cadastrados ou convidados novos (com nível opcional), ou
-   remove inscritos. A previsão mostra, pela ordem em que o admin
+   horário inteiro, acrescenta um horário novo e inscreve contas
+   cadastradas, ou remove inscritos. A previsão mostra, pela ordem em que o admin
    inscreveu, quem fica em cada turma, quem vai pra espera e quem aguarda
    nível (mesma regra de "Turmas e inscrição"). Quem tem nível e não tem
    turma do nível no horário aparece em vermelho, e "Postar turmas" fica
@@ -301,7 +262,7 @@ Criar os horários de um dia tem duas etapas:
    inscrições prévias, **atomicamente** — se qualquer coisa for inválida
    (horário que já existe nesse dia, aluno que ainda não escolheu o lado no
    perfil, pessoa com nível sem turma do nível, a mesma pessoa duas vezes
-   num horário, conta ou convidado inexistente), nada é publicado e o
+   num horário, conta inexistente), nada é publicado e o
    rascunho continua lá pra corrigir. Ao postar, a ordem do rascunho vira
    a ordem de inscrição (`createdAt`), então quem foi inscrito primeiro
    entra primeiro na turma e fica na frente da fila de espera. O lado e o
@@ -335,9 +296,7 @@ ou pelo admin — entra nesse lado. Quem ainda não escolheu não pode ser
 inscrito (`409`): o login e o "Quero participar" (logado) mandam para o
 /perfil primeiro. O lado pode ser trocado no perfil (para quem marcou errado), mas
 não volta a ficar vazio, e a troca vale só para as próximas inscrições — as
-já feitas continuam no lado em que foram feitas. Só o **convidado** (sem
-conta) tem o lado escolhido na hora — pelo admin, ou por ele mesmo na
-auto-inscrição.
+já feitas continuam no lado em que foram feitas.
 
 ## Promoção da lista de espera (FIFO por nível)
 
@@ -371,12 +330,11 @@ todos os horários de um rascunho — ver "Criar turmas: rascunho e
 postagem"; depois de postado, é editável em "Trava da lista" no card).
 Depois desse horário:
 
-- **O aluno que já está inscrito (logado ou convidado sem conta) não
+- **O aluno que já está inscrito não
   consegue mais cancelar a própria vaga.** A tentativa de auto-cancelamento é rejeitada (API responde
   `409`); a inscrição continua exatamente como estava.
-- **O admin continua podendo remover qualquer inscrição** (inclusive de
-  convidado) e inscrever alguém (um usuário cadastrado ou um convidado
-  pelo nome, e o lado), turma trancada ou não — a trava só vale pro
+- **O admin continua podendo remover qualquer inscrição** e inscrever
+  alguém (um usuário cadastrado), turma trancada ou não — a trava só vale pro
   auto-cancelamento do aluno. Remover um confirmado promove o próximo da
   fila daquele lado, como qualquer outra vaga liberada.
 - **Novas inscrições continuam funcionando normalmente** mesmo depois de
@@ -411,8 +369,7 @@ aparelho pertence a uma conta por vez: outra pessoa logando nele assume as
 notificações; sair da conta (logout) desativa as notificações daquele
 aparelho. Uma conta pode ter vários aparelhos, e todos recebem.
 
-**Quem recebe:** só inscrições de usuário (`userId`). **Convidado nunca
-recebe** — não tem conta nem aparelho.
+**Quem recebe:** o dono de cada inscrição (`userId`).
 
 **Quando:**
 
@@ -488,25 +445,52 @@ inscrição/remoção — o aviso é "melhor esforço".
   ou ativado, e não aparece se o aparelho não suporta, bloqueou ou já
   ativou. No iPhone sem o app instalado, mostra como instalar.
 
-## Convite para criar conta
+## Instalar o app
 
-Quem **não está logado** e toca em "Quero participar" vê, **antes** de se
-inscrever, um pop-up que mostra o que a conta dá a mais (inscrição em 1
-toque, aviso ao sair da espera, comprovante pelo app, todas as aulas num
-lugar) com duas saídas:
+O convite "crie sua conta e instale o app" que aparecia depois da
+auto-inscrição de convidado saiu junto com o convidado (ver "Sem convidado"). Hoje o jeito de
+instalar o app está no aviso de notificações (iPhone) e no código
+`installService`; um convite novo de instalação (por exemplo depois do
+cadastro) ainda não foi desenhado.
 
-- **"Criar minha conta com o Google"**: vai pro `/login` e volta pra tela
-  pública **na mesma data, com o card daquele horário aberto**
-  (`/?data=<dia>&horario=<id>`) — falta só tocar em "Quero participar" (ou
-  escolher o lado, na primeira vez, e "Continuar").
-- **"Agora não, me inscrever como convidado"**: abre o formulário de nome
-  e lado. O "agora não" vale **até fechar o navegador**: as próximas
-  inscrições na mesma visita vão direto pro formulário; na próxima visita,
-  o convite aparece de novo.
+## Dados pessoais: exclusão de conta e retenção (LGPD)
 
-Logado, o pop-up nunca aparece, e o admin inscrevendo um convidado também
-não. A instrução de instalar o app fica no convite de notificações (depois
-da inscrição de quem tem conta) e no perfil.
+O texto para o usuário é a página pública `/privacidade` (Política de
+Privacidade), linkada no cadastro e no login; o aceite grava a versão
+(`PRIVACY_NOTICE_VERSION`). Ela precisa refletir as regras abaixo.
+
+**Excluir a própria conta** (perfil → "Excluir minha conta", `DELETE
+/api/auth/account`) é **anonimização**: a linha do usuário fica, sem dado
+pessoal, porque as inscrições de aulas passadas dependem dela.
+
+- **Apagado:** nome (vira "Conta removida"), foto, e-mail, celular, senha,
+  vínculo com o Google, lado preferido, aceite do aviso, aparelhos de push,
+  sessões e **comprovantes** (arquivo e registro — o arquivo costuma trazer
+  nome e dados bancários).
+- **Inscrições futuras** (de hoje em diante) são removidas pelo caminho
+  normal: promove a lista de espera e avisa quem subiu. **Passadas ficam**,
+  ligadas a "Conta removida" (histórico de presença).
+- **Confirmação:** conta com senha digita a senha (erros contam para o
+  bloqueio de login); conta Google confirma na tela. **Admin não exclui por
+  aqui** (`403`): o papel vem de `ADMIN_EMAILS` e a conta voltaria a ser
+  admin no próximo login.
+- Depois de excluída, o celular e o Google ficam livres: um novo cadastro
+  cria uma conta nova, sem ligação com a antiga. A busca do admin não mostra
+  contas excluídas.
+
+**Retenção** (`POST /api/jobs/retention`, cron externo, uma vez por dia):
+
+- **Comprovantes** (arquivo + registro) de aulas com mais de
+  `RECEIPT_RETENTION_DAYS` dias (padrão 365) são apagados; a inscrição fica.
+  Se a contabilidade exigir guardar mais, aumente o valor.
+- **Sessões de login vencidas** são apagadas.
+- Nome, celular/e-mail e senha ficam enquanto a conta existir. **Ainda não há
+  exclusão automática de conta inativa** — decisão da organização (por
+  exemplo, avisar e excluir contas sem login há 24 meses).
+
+**Pedido de dados (acesso/portabilidade):** na v1 é atendido pela
+organização, sob demanda; o app mostra o que tem de cada pessoa (nome,
+celular mascarado, lado, inscrições).
 
 ## Fora de escopo (por enquanto)
 

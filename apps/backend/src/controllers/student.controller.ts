@@ -2,7 +2,8 @@ import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { hashEmail } from "../lib/email-crypto";
-import { GuestMergeError, mergeGuest } from "../lib/guest-merge-service";
+import { maskPhone, normalizeBrazilianMobile } from "../lib/phone";
+import { decryptPhone, hashPhone } from "../lib/phone-crypto";
 import {
   inSerializableTransaction,
   notifyRouted,
@@ -10,23 +11,21 @@ import {
 } from "../lib/enrollment-service";
 import {
   listStudentsQuerySchema,
-  mergeGuestSchema,
   setStudentLevelSchema,
 } from "../schemas/student.schema";
 
-// "Alunos" do admin: contas (`User`) e convidados persistentes (`Guest`)
-// numa lista só — é onde o admin dá o nível de cada um, e de onde ele
-// escolhe quem inscrever. Convidado legado (só `Enrollment.guestName`) não
-// é uma pessoa cadastrada e fica de fora.
+// "Alunos" do admin: as contas (`User`) numa lista só — é onde o admin dá o
+// nível de cada um, e de onde ele escolhe quem inscrever. Conta excluída
+// pelo próprio usuário (`deletedAt`) fica de fora.
 
 type StudentRow = {
-  kind: "user" | "guest";
   id: number;
   name: string;
   photoUrl: string | null;
   side: "LEFT" | "RIGHT" | null;
   level: string | null;
   lastEnrolledAt: Date | null;
+  phoneEncrypted: string | null;
 };
 
 // Folgado pra uma escola com um professor; a tela filtra/agrupa no
@@ -40,9 +39,9 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[!%_]/g, char => `!${char}`);
 }
 
-// Busca por pedaço do nome (sem diferenciar maiúsculas) ou, pra conta, pelo
-// e-mail **inteiro** — o banco só tem o hash do e-mail (ver
-// email-crypto.ts). `lastEnrolledAt` é o dia do último horário em que a
+// Busca por pedaço do nome (sem diferenciar maiúsculas), pelo e-mail
+// **inteiro** (o banco só tem o hash — ver email-crypto.ts) ou pelo celular
+// inteiro, em qualquer máscara. `lastEnrolledAt` é o dia do último horário em que a
 // pessoa se inscreveu, pra o admin priorizar quem joga.
 export async function listStudents(req: Request, res: Response) {
   const result = listStudentsQuerySchema.safeParse(req.query);
@@ -55,40 +54,43 @@ export async function listStudents(req: Request, res: Response) {
   const search = result.data.search || null;
   const pattern = search ? `%${escapeLikePattern(search)}%` : null;
   const emailHash = search?.includes("@") ? hashEmail(search) : null;
+  // Só tenta como celular o que não tem letra (nome com dígitos não vira
+  // busca por número).
+  const phone =
+    search && !/[a-z@]/i.test(search) ? normalizeBrazilianMobile(search) : null;
+  const phoneHash = phone ? hashPhone(phone) : null;
   const limit = search ? SEARCH_LIMIT : LIST_LIMIT;
 
   const rows = await prisma.$queryRaw<StudentRow[]>(Prisma.sql`
-    SELECT * FROM (
-      SELECT 'user' AS "kind", u."id", u."name", u."photoUrl",
-             u."preferredSide"::text AS "side", u."level",
-             (SELECT MAX(t."date") FROM "Enrollment" e
-                JOIN "TimeSlot" t ON t."id" = e."timeSlotId"
-               WHERE e."userId" = u."id") AS "lastEnrolledAt"
-      FROM "User" u
-      WHERE ${pattern}::text IS NULL
-         OR u."name" ILIKE ${pattern} ESCAPE '!'
-         OR u."emailHash" = ${emailHash}
-      UNION ALL
-      SELECT 'guest' AS "kind", g."id", g."name", NULL AS "photoUrl",
-             g."side"::text AS "side", g."level",
-             (SELECT MAX(t."date") FROM "Enrollment" e
-                JOIN "TimeSlot" t ON t."id" = e."timeSlotId"
-               WHERE e."guestId" = g."id") AS "lastEnrolledAt"
-      FROM "Guest" g
-      WHERE ${pattern}::text IS NULL
-         OR g."name" ILIKE ${pattern} ESCAPE '!'
-    ) AS students
-    ORDER BY "name" ASC, "kind" ASC, "id" ASC
+    SELECT u."id", u."name", u."photoUrl",
+           u."preferredSide"::text AS "side", u."level", u."phoneEncrypted",
+           (SELECT MAX(t."date") FROM "Enrollment" e
+              JOIN "TimeSlot" t ON t."id" = e."timeSlotId"
+             WHERE e."userId" = u."id") AS "lastEnrolledAt"
+    FROM "User" u
+    WHERE u."deletedAt" IS NULL
+      AND (
+        ${pattern}::text IS NULL
+        OR u."name" ILIKE ${pattern} ESCAPE '!'
+        OR u."emailHash" = ${emailHash}
+        OR u."phoneHash" = ${phoneHash}
+      )
+    ORDER BY u."name" ASC, u."id" ASC
     LIMIT ${limit}
   `);
 
+  // O celular volta só mascarado, pra o admin distinguir homônimos.
   res.json(
-    rows.map(row => ({
-      ...row,
-      lastEnrolledAt: row.lastEnrolledAt
-        ? row.lastEnrolledAt.toISOString().slice(0, 10)
-        : null,
-    })),
+    rows.map(({ phoneEncrypted, lastEnrolledAt, ...row }) => {
+      const decrypted = phoneEncrypted ? decryptPhone(phoneEncrypted) : null;
+      return {
+        ...row,
+        phone: decrypted ? maskPhone(decrypted) : null,
+        lastEnrolledAt: lastEnrolledAt
+          ? lastEnrolledAt.toISOString().slice(0, 10)
+          : null,
+      };
+    }),
   );
 }
 
@@ -135,48 +137,16 @@ async function setLevel(
 // próximas inscrições.
 export function setUserLevel(req: Request, res: Response) {
   return setLevel(req, res, (id, level) =>
-    setLevelAndRoute({ userId: id }, level),
+    setLevelAndRoute(id, level),
   );
 }
 
-export function setGuestLevel(req: Request, res: Response) {
-  return setLevel(req, res, (id, level) =>
-    setLevelAndRoute({ guestId: id }, level),
-  );
-}
-
-async function setLevelAndRoute(
-  who: { userId: number } | { guestId: number },
-  level: string | null,
-) {
+async function setLevelAndRoute(userId: number, level: string | null) {
   const routed = await inSerializableTransaction(async tx => {
-    if ("userId" in who) {
-      await tx.user.update({ where: { id: who.userId }, data: { level } });
-    } else {
-      await tx.guest.update({ where: { id: who.guestId }, data: { level } });
-    }
-    return level === null ? [] : routeAwaitingEnrollments(tx, who, level);
+    await tx.user.update({ where: { id: userId }, data: { level } });
+    return level === null
+      ? []
+      : routeAwaitingEnrollments(tx, { userId }, level);
   });
   notifyRouted(routed);
-}
-
-// Admin juntando um convidado duplicado numa conta ou em outro convidado
-// (ver `mergeGuestInto`).
-export async function mergeGuestHandler(req: Request, res: Response) {
-  const result = mergeGuestSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({ error: result.error.flatten() });
-    return;
-  }
-
-  try {
-    res.json(await mergeGuest(result.data.guestId, result.data.into));
-  } catch (error) {
-    if (error instanceof GuestMergeError) {
-      res.status(409).json({ error: error.message });
-      return;
-    }
-    throw error;
-  }
 }

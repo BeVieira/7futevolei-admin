@@ -1,4 +1,4 @@
-import { Avatar, GuestBadge } from "@components";
+import { Avatar } from "@components";
 import {
   CLASS_LEVELS,
   ClassLevel,
@@ -41,6 +41,7 @@ export function StudentLevelRow({ student, onLevelChosen }: Props) {
       ? `última aula ${formatShortDate(student.lastEnrolledAt)}`
       : "nunca se inscreveu",
     student.side ? enrollmentService.sideLabel(student.side) : null,
+    student.phone,
   ].filter(Boolean);
 
   return (
@@ -56,7 +57,6 @@ export function StudentLevelRow({ student, onLevelChosen }: Props) {
             <span className="truncate text-sm font-medium text-ink">
               {student.name}
             </span>
-            {student.kind === "guest" && <GuestBadge />}
           </span>
           <span className="num truncate text-xs text-muted">
             {details.join(" · ")}

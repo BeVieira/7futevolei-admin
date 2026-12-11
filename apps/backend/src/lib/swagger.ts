@@ -169,8 +169,7 @@ const options: swaggerJsdoc.Options = {
               properties: {
                 id: { type: "integer" },
                 timeSlotId: { type: "integer" },
-                userId: { type: "integer", nullable: true },
-                guestId: { type: "integer", nullable: true },
+                userId: { type: "integer" },
                 studentName: { type: "string", example: "Maria Silva" },
                 side: { type: "string", enum: ["LEFT", "RIGHT"] },
                 status: {
@@ -213,14 +212,13 @@ const options: swaggerJsdoc.Options = {
         },
         AdminEnrollment: {
           description:
-            "Inscrição no detalhe do admin: a visão pública mais quem é (userId/guestId — os dois null = convidado legado), o nível, a quadra montada e o comprovante.",
+            "Inscrição no detalhe do admin: a visão pública mais userId, o nível, a quadra montada e o comprovante.",
           allOf: [
             { $ref: "#/components/schemas/PublicEnrollment" },
             {
               type: "object",
               properties: {
-                userId: { type: "integer", nullable: true },
-                guestId: { type: "integer", nullable: true },
+                userId: { type: "integer" },
                 level: {
                   type: "string",
                   nullable: true,
@@ -232,7 +230,7 @@ const options: swaggerJsdoc.Options = {
                   allOf: [{ $ref: "#/components/schemas/Receipt" }],
                 },
               },
-              required: ["userId", "guestId", "level", "courtId", "receipt"],
+              required: ["userId", "level", "courtId", "receipt"],
             },
           ],
         },
@@ -360,8 +358,7 @@ const options: swaggerJsdoc.Options = {
                   ],
                   enrollees: [
                     { userId: 12 },
-                    { guestId: 3 },
-                    { guestName: "João", side: "LEFT", level: "Iniciante" },
+                    { userId: 15 },
                   ],
                 },
               ],
@@ -372,58 +369,16 @@ const options: swaggerJsdoc.Options = {
         AdminEnrollInput: {
           type: "object",
           description:
-            "Exatamente um entre userId (conta, entra no lado do perfil), guestId (convidado existente, no lado dele ou no side informado) e guestName + side (convidado novo, com level opcional).",
+            "Usuário cadastrado a inscrever; entra no lado preferido do perfil dele.",
+          required: ["userId"],
           properties: {
-            level: {
-              type: "string",
-              nullable: true,
-              enum: ["Iniciante", "Intermediário", "Avançado"],
-              description: "Só com guestName: o nível do convidado novo.",
-            },
             userId: { type: "integer", example: 1 },
-            guestId: { type: "integer", example: 3 },
-            guestName: { type: "string", example: "Maria Silva" },
-            side: { type: "string", enum: ["LEFT", "RIGHT"] },
-          },
-        },
-        GuestEnrollInput: {
-          type: "object",
-          required: ["guestName", "side"],
-          properties: {
-            guestName: { type: "string", example: "Maria Silva" },
-            side: { type: "string", enum: ["LEFT", "RIGHT"] },
-            deviceToken: {
-              type: "string",
-              description:
-                "Código do aparelho devolvido numa inscrição anterior — reconhece o mesmo convidado (e o nível dele).",
-            },
-          },
-        },
-        GuestEnrollment: {
-          type: "object",
-          properties: {
-            cancelToken: { type: "string" },
-            timeSlotId: { type: "integer", example: 1 },
-            enrollment: {
-              type: "object",
-              properties: {
-                id: { type: "integer", example: 1 },
-                studentName: { type: "string", example: "Maria Silva" },
-                side: { type: "string", enum: ["LEFT", "RIGHT"] },
-                status: {
-                  type: "string",
-                  enum: ["CONFIRMED", "WAITLISTED", "AWAITING_LEVEL"],
-                },
-                createdAt: { type: "string", format: "date-time" },
-              },
-            },
           },
         },
         Student: {
           type: "object",
-          description: "Uma conta (kind user) ou um convidado (kind guest).",
+          description: "Uma conta de aluno.",
           properties: {
-            kind: { type: "string", enum: ["user", "guest"] },
             id: { type: "integer", example: 1 },
             name: { type: "string", example: "Maria Silva" },
             photoUrl: { type: "string", nullable: true },
@@ -432,6 +387,12 @@ const options: swaggerJsdoc.Options = {
               type: "string",
               nullable: true,
               enum: ["Iniciante", "Intermediário", "Avançado"],
+            },
+            phone: {
+              type: "string",
+              nullable: true,
+              example: "(11) 9****-5678",
+              description: "Celular mascarado (só contas por celular).",
             },
             lastEnrolledAt: {
               type: "string",
@@ -450,47 +411,6 @@ const options: swaggerJsdoc.Options = {
               nullable: true,
               enum: ["Iniciante", "Intermediário", "Avançado"],
               description: "null volta pra sem nível.",
-            },
-          },
-        },
-        GuestDeviceTokensInput: {
-          type: "object",
-          required: ["deviceTokens"],
-          properties: {
-            deviceTokens: { type: "array", items: { type: "string" } },
-          },
-        },
-        DeviceGuest: {
-          type: "object",
-          properties: {
-            name: { type: "string", example: "João" },
-            level: { type: "string", nullable: true },
-            enrollmentsCount: { type: "integer" },
-          },
-        },
-        MergeGuestInput: {
-          type: "object",
-          required: ["guestId", "into"],
-          properties: {
-            guestId: { type: "integer" },
-            into: {
-              type: "object",
-              description: "Exatamente um: userId ou guestId.",
-              properties: {
-                userId: { type: "integer" },
-                guestId: { type: "integer" },
-              },
-            },
-          },
-        },
-        MergeResult: {
-          type: "object",
-          properties: {
-            moved: { type: "integer" },
-            conflicts: {
-              type: "integer",
-              description:
-                "Inscrições que ficaram no convidado (o destino já estava naquele horário).",
             },
           },
         },
@@ -526,16 +446,91 @@ const options: swaggerJsdoc.Options = {
               description:
                 "Nível dado pelo admin; null = ainda não classificado.",
             },
+            phone: {
+              type: "string",
+              nullable: true,
+              example: "(11) 9****-5678",
+              description: "Celular sempre mascarado; null em conta Google.",
+            },
+            hasPassword: {
+              type: "boolean",
+              description: "Conta por celular tem senha; conta Google não.",
+            },
+            mustChangePassword: {
+              type: "boolean",
+              description:
+                "Senha provisória definida pelo admin: o front obriga a trocar.",
+            },
           },
           required: [
             "id",
             "name",
             "email",
+            "phone",
             "photoUrl",
             "role",
             "preferredSide",
             "level",
+            "hasPassword",
+            "mustChangePassword",
           ],
+        },
+        UserSearchResult: {
+          type: "object",
+          properties: {
+            id: { type: "integer", example: 1 },
+            name: { type: "string", example: "Maria Silva" },
+            photoUrl: { type: "string", nullable: true },
+            preferredSide: {
+              type: "string",
+              nullable: true,
+              enum: ["LEFT", "RIGHT"],
+            },
+            phone: {
+              type: "string",
+              nullable: true,
+              example: "(11) 9****-5678",
+              description: "Celular mascarado (só contas por celular).",
+            },
+          },
+          required: ["id", "name", "photoUrl", "preferredSide", "phone"],
+        },
+        RegisterInput: {
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 1, maxLength: 100 },
+            phone: {
+              type: "string",
+              example: "(11) 91234-5678",
+              description: "Celular brasileiro com DDD, em qualquer máscara.",
+            },
+            preferredSide: { type: "string", enum: ["LEFT", "RIGHT"] },
+            password: { type: "string", minLength: 8, maxLength: 128 },
+            acceptPrivacyNotice: { type: "boolean", enum: [true] },
+          },
+          required: [
+            "name",
+            "phone",
+            "preferredSide",
+            "password",
+            "acceptPrivacyNotice",
+          ],
+        },
+        PhoneLoginInput: {
+          type: "object",
+          properties: {
+            phone: { type: "string", example: "(11) 91234-5678" },
+            password: { type: "string", maxLength: 128 },
+          },
+          required: ["phone", "password"],
+        },
+        ChangePasswordInput: {
+          type: "object",
+          properties: {
+            currentPassword: { type: "string", maxLength: 128 },
+            newPassword: { type: "string", minLength: 8, maxLength: 128 },
+          },
+          required: ["currentPassword", "newPassword"],
         },
         UpdateMyProfileInput: {
           type: "object",

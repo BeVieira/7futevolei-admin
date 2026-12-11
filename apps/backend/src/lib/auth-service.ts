@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
-import { User, UserRole } from "@prisma/client";
+import { Prisma, User, UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { GoogleProfile } from "./google-auth";
 import { decryptEmail, encryptEmail, hashEmail } from "./email-crypto";
+import { decryptPhone, encryptPhone, hashPhone } from "./phone-crypto";
+import { maskPhone } from "./phone";
+import {
+  hashPassword,
+  needsRehash,
+  verifyAgainstDummy,
+  verifyPassword,
+} from "./password-hash";
 
 export class InvalidSessionError extends Error {
   constructor(message = "Sessão inválida ou expirada") {
@@ -86,6 +94,8 @@ export type SessionTokenPayload = {
 export type SessionUser = {
   id: number;
   role: UserRole;
+  // Sessão (aparelho) da requisição: trocar a senha derruba as outras.
+  sessionId: string;
 };
 
 export type SessionTokens = {
@@ -96,26 +106,42 @@ export type SessionTokens = {
 
 // Formato devolvido ao front por /auth/refresh, /auth/me e
 // PATCH /users/me. `email` é decifrado de `emailEncrypted`; `null` se não
-// der (chave trocada ou valor corrompido).
+// der (chave trocada ou valor corrompido) ou se a conta for por celular.
+// `phone` vai sempre mascarado.
 export type UserProfile = Pick<
   User,
-  "id" | "name" | "photoUrl" | "role" | "preferredSide" | "level"
-> & { email: string | null };
+  | "id"
+  | "name"
+  | "photoUrl"
+  | "role"
+  | "preferredSide"
+  | "level"
+  | "mustChangePassword"
+> & {
+  email: string | null;
+  phone: string | null;
+  hasPassword: boolean;
+};
 
 export function toUserProfile(user: User): UserProfile {
+  const phone = user.phoneEncrypted ? decryptPhone(user.phoneEncrypted) : null;
   return {
     id: user.id,
     name: user.name,
-    email: decryptEmail(user.emailEncrypted),
+    email: user.emailEncrypted ? decryptEmail(user.emailEncrypted) : null,
+    phone: phone ? maskPhone(phone) : null,
     photoUrl: user.photoUrl,
     role: user.role,
     preferredSide: user.preferredSide,
     level: user.level,
+    mustChangePassword: user.mustChangePassword,
+    hasPassword: user.passwordHash !== null,
   };
 }
 
-function roleForEmailHash(emailHash: string): UserRole {
-  return ADMIN_EMAIL_HASHES.has(emailHash) ? "ADMIN" : "STUDENT";
+// Conta por celular não tem e-mail: nunca é admin (admin entra pelo Google).
+function roleForEmailHash(emailHash: string | null): UserRole {
+  return emailHash && ADMIN_EMAIL_HASHES.has(emailHash) ? "ADMIN" : "STUDENT";
 }
 
 // Mudança de papel é rara e sensível (quem vira admin passa a mexer em
@@ -165,6 +191,232 @@ export async function upsertUserFromGoogle(profile: GoogleProfile) {
   }
 
   return user;
+}
+
+// ---------------------------------------------------------------------------
+// Conta por celular + senha
+// ---------------------------------------------------------------------------
+
+// Versão do aviso de privacidade que o aluno aceitou no cadastro (LGPD
+// art. 9). Ao mudar o texto do aviso, mude a versão.
+export const PRIVACY_NOTICE_VERSION = "2026-12";
+
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
+
+// 5 senhas erradas seguidas bloqueiam o login por 15 minutos. Acerto zera.
+const MAX_FAILED_LOGINS = 5;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+export class PhoneAlreadyRegisteredError extends Error {
+  constructor() {
+    super("Já existe uma conta com esse celular");
+    this.name = "PhoneAlreadyRegisteredError";
+  }
+}
+
+// Mensagem única pra celular inexistente e senha errada: não revela quais
+// celulares têm conta.
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super("Celular ou senha incorretos");
+    this.name = "InvalidCredentialsError";
+  }
+}
+
+export class AccountLockedError extends Error {
+  constructor(public readonly lockedUntil: Date) {
+    super("Muitas tentativas. Tente novamente mais tarde");
+    this.name = "AccountLockedError";
+  }
+}
+
+export class UserNotFoundError extends Error {
+  constructor() {
+    super("Usuário não encontrado");
+    this.name = "UserNotFoundError";
+  }
+}
+
+// Conta Google (sem senha): não há o que trocar nem resetar.
+export class NoPasswordError extends Error {
+  constructor() {
+    super("Essa conta não usa senha");
+    this.name = "NoPasswordError";
+  }
+}
+
+// `phone` já em E.164 (`normalizeBrazilianMobile`). Conta nova é sempre
+// STUDENT: sem e-mail não há como entrar em `ADMIN_EMAILS`.
+export async function registerWithPhone(input: {
+  name: string;
+  phone: string;
+  preferredSide: "LEFT" | "RIGHT";
+  password: string;
+}): Promise<User> {
+  const passwordHash = await hashPassword(input.password);
+
+  try {
+    return await prisma.user.create({
+      data: {
+        name: input.name,
+        phoneHash: hashPhone(input.phone),
+        phoneEncrypted: encryptPhone(input.phone),
+        passwordHash,
+        preferredSide: input.preferredSide,
+        role: "STUDENT",
+        privacyAcceptedAt: new Date(),
+        privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+      },
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new PhoneAlreadyRegisteredError();
+    }
+    throw error;
+  }
+}
+
+// Conta uma senha errada; no limite, bloqueia e zera o contador.
+export async function registerFailedAttempt(userId: number): Promise<void> {
+  const { failedLoginCount } = await prisma.user.update({
+    where: { id: userId },
+    data: { failedLoginCount: { increment: 1 } },
+    select: { failedLoginCount: true },
+  });
+
+  if (failedLoginCount >= MAX_FAILED_LOGINS) {
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        failedLoginCount: 0,
+        lockedUntil: new Date(Date.now() + LOCK_DURATION_MS),
+      },
+    });
+  }
+}
+
+export async function loginWithPhone(
+  phone: string,
+  password: string,
+): Promise<User> {
+  const user = await prisma.user.findUnique({
+    where: { phoneHash: hashPhone(phone) },
+  });
+
+  if (!user || !user.passwordHash) {
+    // Gasta o mesmo tempo de um scrypt de verdade (não denuncia o número).
+    await verifyAgainstDummy(password);
+    throw new InvalidCredentialsError();
+  }
+
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    throw new AccountLockedError(user.lockedUntil);
+  }
+
+  if (!(await verifyPassword(password, user.passwordHash))) {
+    await registerFailedAttempt(user.id);
+    throw new InvalidCredentialsError();
+  }
+
+  const data: Prisma.UserUpdateInput = {};
+  if (user.failedLoginCount > 0 || user.lockedUntil) {
+    data.failedLoginCount = 0;
+    data.lockedUntil = null;
+  }
+  // Parâmetros do hash mudaram desde que a senha foi gravada: regrava agora
+  // que temos a senha em mãos.
+  if (needsRehash(user.passwordHash)) {
+    data.passwordHash = await hashPassword(password);
+  }
+  if (Object.keys(data).length === 0) return user;
+
+  return prisma.user.update({ where: { id: user.id }, data });
+}
+
+// Troca a própria senha. Exige a atual (inclusive a provisória do admin) e
+// derruba as sessões dos outros aparelhos, mantendo só a atual.
+export async function changePassword(
+  userId: number,
+  currentSessionId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<User> {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new UserNotFoundError();
+  if (!user.passwordHash) throw new NoPasswordError();
+
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    throw new AccountLockedError(user.lockedUntil);
+  }
+
+  if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+    await registerFailedAttempt(user.id);
+    throw new InvalidCredentialsError();
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+  const [updated] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    }),
+    prisma.session.deleteMany({
+      where: { userId, id: { not: currentSessionId } },
+    }),
+  ]);
+  return updated;
+}
+
+// Sem 0/O, 1/I/l: a senha provisória é ditada/lida pelo WhatsApp.
+const TEMP_PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TEMP_PASSWORD_LENGTH = 12;
+
+function generateTempPassword(): string {
+  return Array.from(
+    { length: TEMP_PASSWORD_LENGTH },
+    () => TEMP_PASSWORD_ALPHABET[crypto.randomInt(TEMP_PASSWORD_ALPHABET.length)],
+  ).join("");
+}
+
+// Reset feito pelo admin (v1 não tem e-mail/SMS). Devolve a senha provisória
+// em texto: só aparece nessa resposta, nunca é gravada nem logada. O aluno é
+// obrigado a trocá-la (`mustChangePassword`, hoje só o front respeita) e
+// todas as sessões dele caem.
+export async function adminResetPassword(userId: number): Promise<string> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, passwordHash: true },
+  });
+  if (!user) throw new UserNotFoundError();
+  if (!user.passwordHash) throw new NoPasswordError();
+
+  const tempPassword = generateTempPassword();
+  const passwordHash = await hashPassword(tempPassword);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+        failedLoginCount: 0,
+        lockedUntil: null,
+      },
+    }),
+    prisma.session.deleteMany({ where: { userId } }),
+  ]);
+
+  console.log(`[auth] senha do usuário #${userId} redefinida pelo admin`);
+  return tempPassword;
 }
 
 function signSessionToken(

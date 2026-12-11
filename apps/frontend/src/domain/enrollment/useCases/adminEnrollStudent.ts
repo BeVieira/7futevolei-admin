@@ -12,8 +12,8 @@ async function adminEnrollStudent(timeSlotId: number, enrollee: AdminEnrollee) {
   }
 }
 
-// Admin inscrevendo uma conta ou um convidado (cadastrado ou novo). Um
-// convidado novo e a "última aula" de cada um mudam a lista de alunos.
+// Admin inscrevendo um usuário cadastrado. A "última aula" dele muda a lista
+// de alunos.
 export function useAdminEnrollStudent(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({

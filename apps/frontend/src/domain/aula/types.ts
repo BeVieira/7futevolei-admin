@@ -78,19 +78,16 @@ export type ClassOpeningNotification = {
 
 // Rascunho do dia que o admin monta antes de postar: só existe no navegador
 // dele (ver `aulaService.readClassDraft`), então ninguém mais vê os horários
-// nem os inscritos até "Postar turmas". Conta e convidado guardam nome, lado
-// e nível só pra exibir no rascunho — ao postar vai só o id, e o backend usa
-// o lado atual do perfil da conta. Convidado novo vai pelo nome.
-export type ClassDraftEnrollee =
-  | {
-      userId: number;
-      name: string;
-      photoUrl: string | null;
-      side: Side;
-      level: ClassLevel | null;
-    }
-  | { guestId: number; name: string; side: Side; level: ClassLevel | null }
-  | { guestName: string; side: Side; level?: ClassLevel | null };
+// nem os inscritos até "Postar turmas". O usuário cadastrado guarda nome,
+// foto, lado e nível só pra exibir no rascunho — ao postar vai só o
+// `userId`, e o backend usa o lado atual do perfil.
+export type ClassDraftEnrollee = {
+  userId: number;
+  name: string;
+  photoUrl: string | null;
+  side: Side;
+  level: ClassLevel | null;
+};
 
 // Uma turma do rascunho. `id` só identifica a turma dentro do rascunho
 // (chave do React, alvo de remover/mudar o nível).

@@ -3,11 +3,11 @@ export enum DomainQueryKey {
   TimeSlotDetail = "timeSlot",
   ClassDraft = "classDraft",
   MyEnrollments = "myEnrollments",
-  GuestEnrollments = "guestEnrollments",
   Me = "me",
   GoogleSignIn = "googleSignIn",
   PushStatus = "pushStatus",
   Students = "students",
+  Users = "users",
   PushInvite = "pushInvite",
   PushSync = "pushSync",
 }
@@ -51,12 +51,10 @@ export const queryKeys = {
     // Inscrições do usuário logado — quem é vem da sessão, então a key não
     // leva parâmetro. O logout remove essa query.
     mine: [DomainQueryKey.MyEnrollments] as const,
-    // Inscrições sem conta feitas deste aparelho — quem é vem dos códigos
-    // guardados no navegador, então também não leva parâmetro.
-    guest: [DomainQueryKey.GuestEnrollments] as const,
-    // Convidados deste aparelho (pra juntar ao perfil) — mesmo prefixo das
-    // inscrições sem conta: invalidar uma invalida a outra.
-    deviceGuests: [DomainQueryKey.GuestEnrollments, "deviceGuests"] as const,
+  },
+  // Busca de contas da tela de senhas do admin.
+  users: {
+    search: (search: string) => [DomainQueryKey.Users, search] as const,
   },
   students: {
     // Lista inteira (tela "Alunos") e busca (inscrever alguém) com o mesmo

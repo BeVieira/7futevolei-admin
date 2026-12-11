@@ -1,7 +1,17 @@
-import { useEffect, useRef } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Card } from "@components";
-import { authService, useGetMe, useLoadGoogleSignIn } from "@domain";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
+import { Button, Card } from "@components";
+import {
+  authService,
+  useGetMe,
+  useLoadGoogleSignIn,
+  useLoginWithPhone,
+} from "@domain";
 
 type LocationState = { from?: string } | null;
 
@@ -22,6 +32,9 @@ export function LoginPage() {
 
   const { data: me, isLoading: isLoadingMe } = useGetMe();
   const { data: nonce, error: googleError } = useLoadGoogleSignIn();
+  const loginMutation = useLoginWithPhone();
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
 
   // Na ida (sem resultado do Google na URL), guarda pra onde voltar. Na
   // volta, não sobrescreve — é justamente o que vai ser usado agora.
@@ -41,7 +54,9 @@ export function LoginPage() {
     if (me && !redirectedRef.current) {
       redirectedRef.current = true;
       const returnPath = authService.takeLoginReturnPath();
-      if (me.preferredSide) {
+      if (me.mustChangePassword) {
+        navigate("/perfil", { replace: true, state: { from: returnPath } });
+      } else if (me.preferredSide) {
         navigate(returnPath, { replace: true });
       } else {
         navigate("/perfil", { replace: true, state: { from: returnPath } });
@@ -65,6 +80,12 @@ export function LoginPage() {
       ? "O login funcionou, mas o navegador não guardou a sessão. Verifique se os cookies estão liberados e tente de novo."
       : (googleError?.message ?? null);
 
+  function handlePhoneLogin(e: FormEvent) {
+    e.preventDefault();
+    if (!authService.isValidPhone(phone) || !password) return;
+    loginMutation.mutate({ phone, password });
+  }
+
   if (isLoadingMe || me) {
     return <p className="text-sm text-muted">Carregando...</p>;
   }
@@ -79,8 +100,8 @@ export function LoginPage() {
         />
         <h1 className="text-2xl font-bold tracking-tight text-ink">Entrar</h1>
         <p className="text-center text-sm text-muted">
-          Use sua conta Google para se inscrever nas aulas, ver suas inscrições
-          e enviar comprovantes.
+          Entre para se inscrever nas aulas, ver suas inscrições e enviar
+          comprovantes.
         </p>
         <div
           ref={buttonRef}
@@ -89,6 +110,75 @@ export function LoginPage() {
         {errorMessage && (
           <p className="text-center text-sm text-negative">{errorMessage}</p>
         )}
+
+        <div className="flex w-full items-center gap-3 text-xs text-muted">
+          <span className="h-px flex-1 bg-line" />
+          ou com celular
+          <span className="h-px flex-1 bg-line" />
+        </div>
+
+        <form onSubmit={handlePhoneLogin} className="flex w-full flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="login-phone" className="text-sm font-medium text-ink">
+              Celular
+            </label>
+            <input
+              id="login-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              placeholder="(11) 91234-5678"
+              value={phone}
+              onChange={e => setPhone(authService.formatPhoneInput(e.target.value))}
+              className="field text-base"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="login-password"
+              className="text-sm font-medium text-ink"
+            >
+              Senha
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              maxLength={authService.MAX_PASSWORD_LENGTH}
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              className="field text-base"
+            />
+          </div>
+          {loginMutation.isError && (
+            <p className="text-sm text-negative">
+              {loginMutation.error.message}
+            </p>
+          )}
+          <Button
+            type="submit"
+            disabled={
+              !authService.isValidPhone(phone) ||
+              !password ||
+              loginMutation.isPending
+            }
+          >
+            {loginMutation.isPending ? "Entrando..." : "Entrar"}
+          </Button>
+          <p className="text-center text-xs text-muted">
+            Esqueceu a senha? Fale com a organização.
+          </p>
+        </form>
+
+        <p className="text-center text-sm text-muted">
+          Ainda não tem conta?{" "}
+          <Link to="/cadastro" className="text-action text-accent">
+            Criar conta com celular
+          </Link>
+        </p>
+        <Link to="/privacidade" className="text-action text-xs text-muted">
+          Política de Privacidade
+        </Link>
       </Card>
     </div>
   );

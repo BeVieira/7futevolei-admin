@@ -248,7 +248,7 @@ src/domain/
     useCases/             # uma ação da tela = um arquivo: função interna + hook
       getTimeSlotsByDate.ts  # useGetTimeSlotsByDate
       getTimeSlotById.ts     # useGetTimeSlotById (visão pública: só nomes)
-      getTimeSlotAdminDetailById.ts # useGetTimeSlotAdminDetailById (admin: convidado, nível, quadra, comprovantes)
+      getTimeSlotAdminDetailById.ts # useGetTimeSlotAdminDetailById (admin: nível, quadra, comprovantes)
       getClassDraft.ts       # useGetClassDraft (rascunho do dia, do localStorage; `null` = sem rascunho)
       saveClassDraft.ts      # useSaveClassDraft (grava/descarta o rascunho — a tela edita com as funções puras do service)
       publishClassDraft.ts   # usePublishClassDraft ("Postar turmas": POST /time-slots/bulk com horários + quadras + inscrições, depois apaga o rascunho)
@@ -265,34 +265,27 @@ src/domain/
   enrollment/
     types.ts
     api.ts
-    service.ts           # + código do aparelho do convidado (localStorage `guestEnrollmentTokens`)
+    service.ts
     useCases/
       enrollStudent.ts        # useEnrollStudent (usuário logado)
-      enrollGuest.ts          # useEnrollGuest (sem conta: nome + lado + código do aparelho)
-      adminEnrollStudent.ts   # useAdminEnrollStudent (conta, convidado cadastrado ou convidado novo)
+      adminEnrollStudent.ts   # useAdminEnrollStudent (usuário cadastrado)
       cancelMyEnrollment.ts   # useCancelMyEnrollment
-      cancelGuestEnrollment.ts # useCancelGuestEnrollment (código guardado no aparelho)
       getMyEnrollments.ts     # useGetMyEnrollments
-      getGuestEnrollments.ts  # useGetGuestEnrollments (inscrições sem conta deste aparelho)
-      getDeviceGuests.ts      # useGetDeviceGuests (convidados deste aparelho, pra juntar ao perfil)
-      claimDeviceGuests.ts    # useClaimDeviceGuests (junta à conta logada)
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
 
-  student/              # alunos do admin: contas + convidados, com o nível de cada um
-    service.ts             # + puras: filtros/contagem por nível, busca por nome sem acento, chave única (kind + id), possíveis duplicados
+  student/              # alunos do admin: as contas, com o nível de cada uma
+    service.ts             # + puras: filtros/contagem por nível, busca por nome sem acento
     useCases/
       getStudents.ts         # useGetStudents (lista inteira — tela "Alunos")
       searchStudents.ts      # useSearchStudents (busca de inscrever, a partir de 2 letras)
       setStudentLevel.ts     # useSetStudentLevel (atualização otimista; volta se der erro)
-      mergeGuest.ts          # useMergeGuest (admin junta convidado duplicado)
 
-  auth/                 # sessão: usuário logado, login com Google, logout
+  auth/                 # sessão: usuário logado, login com Google ou celular, cadastro, troca de senha, logout
     useCases/
       getMe.ts               # useGetMe — `data: null` = deslogado
       loadGoogleSignIn.ts    # useLoadGoogleSignIn — script do Google
       logout.ts              # useLogout — desinscreve o push e sai
-                           # service: isSignupInviteDismissed/dismissSignupInvite — "agora não" do convite "crie sua conta", até fechar o navegador
 
   install/              # app na tela de início: sistema do aparelho, app instalado, pedido nativo
     service.ts             # getPlatform/isIos/isInstalled (o push também usa), vídeo do tutorial
@@ -739,20 +732,10 @@ carrega.
   via `enrollmentService.findMyEnrollmentInTimeSlot`. As mutations de
   inscrever/cancelar esperam essa query recarregar antes de terminar, pra o
   botão não piscar de volta.
-- **Deslogado tentando participar:** "Quero participar" abre primeiro o
-  `SignupInviteModal` (convite pra criar a conta). "Criar minha conta" vai
-  pro `/login` com `state.from` = `/?data=<dia>&horario=<id>` — a
-  `PublicPage` lê a data e o horário da URL, abre aquele card e rola até
-  ele. "Agora não" grava a dispensa (`authService.dismissSignupInvite`,
-  `sessionStorage`) e abre o formulário de convidado (nome + lado,
-  pré-preenchidos com os da última vez). O código do aparelho que o backend
-  devolve fica no `localStorage` (`enrollmentService`, chave
-  `guestEnrollmentTokens` — o primeiro é o do aparelho e vai junto em toda
-  inscrição sem conta, pra o backend reconhecer o mesmo convidado); a
-  `PublicPage` busca as inscrições desses códigos (`useGetGuestEnrollments`,
-  uma query só pra tela toda, logado ou não) e passa a de cada card via
-  `enrollmentService.findGuestEnrollmentInTimeSlot`. Códigos antigos que o
-  backend não devolve mais são esquecidos na consulta; o do aparelho nunca.
+- **Deslogado tentando participar:** o botão vira "Entrar para participar" e
+  leva ao `/login` com `state.from` = `/?data=<dia>&horario=<id>` (o login
+  oferece criar conta por celular). A `PublicPage` lê a data e o horário da
+  URL, abre aquele card e rola até ele. Não existe inscrição sem conta.
 - **Nível:** `me.level` aparece no perfil. Na tela pública, logado com
   nível, o card de um horário sem turma do nível dele
   (`aulaService.hasCourtForLevel`) mostra o aviso no lugar do botão — a
@@ -762,17 +745,11 @@ carrega.
   níveis repetidos) e quem aguarda nível. No admin, o card do horário
   classifica quem aguarda nível com `useSetStudentLevel` (o backend coloca
   a pessoa na turma; o hook recarrega os horários).
-- **Juntar convidado:** logado, a `PublicPage` mostra o
-  `GuestClaimBanner` se o aparelho tem convidado (`useGetDeviceGuests`);
-  "Não sou eu" grava o código do aparelho em
-  `7futevolei:guest-claim-dismissed`. Em "Alunos", `DuplicateSuggestions`
-  usa `studentService.findPossibleDuplicates` sobre a lista já carregada
-  (descartes em `7futevolei:dismissed-student-duplicates`).
 - **Visão do admin:** as telas do admin usam `useGetTimeSlotAdminDetailById`
-  (rota `/:id/admin`, com `userId`/`guestId`, nível, quadra e comprovante —
-  `GuestBadge` marca convidado, `LevelBadge` o nível); a pública usa
-  `useGetTimeSlotById` (só nome e lado). A aba "Alunos" (`/admin/alunos`)
-  lista contas e convidados (`useGetStudents`) pra classificar o nível.
+  (rota `/:id/admin`, com `userId`, nível, quadra e comprovante —
+  `LevelBadge` marca o nível); a pública usa `useGetTimeSlotById` (só nome e
+  lado). A aba "Alunos" (`/admin/alunos`) lista as contas (`useGetStudents`)
+  pra classificar o nível.
 
 ## Rotas protegidas: `RequireAuth` e `RequireAdmin`
 
@@ -789,6 +766,38 @@ quando a sessão aparece, navega pra ele (`takeLoginReturnPath`, que lê e
 apaga). Fica no `localStorage`, não no state do router, porque o login sai
 do app e volta numa página nova (ver abaixo). Só caminho interno (`/...`,
 nunca `//...`) é aceito.
+
+## Login e cadastro por celular + senha
+
+Alternativa ao Google, só pra aluno (backend: DOMAIN_RULES.md, "Conta por
+celular + senha"). Não depende de redirect: é um POST JSON normal.
+
+- **`LoginPage`** tem o botão do Google e, abaixo, o formulário de celular e
+  senha (`useLoginWithPhone`), com link pra `/cadastro`. "Esqueceu a senha?"
+  manda falar com a organização (v1: reset feito pelo admin).
+- **`CadastroPage`** (`/cadastro`, pública): nome, celular, lado, senha,
+  confirmação e aceite do aviso de privacidade (`useRegister`). O backend já
+  abre a sessão; a tela segue pro caminho guardado (`takeLoginReturnPath`).
+- `authApi.register`/`loginWithPhone` usam `fetch` direto, **não** `apiFetch`:
+  um 401 ali é "celular ou senha incorretos", não sessão vencida pra renovar.
+  `changePassword` usa `apiFetch` (o backend devolve 400, não 401, pra senha
+  atual errada).
+- **Senha provisória:** `Me.mustChangePassword` (o admin redefiniu) faz a
+  `RequireAuth` mandar tudo pro `/perfil`, onde o card "Trocar senha"
+  aparece (só quando `Me.hasPassword`; conta Google não tem senha). O backend
+  não impõe isso nas outras rotas, só o front.
+- **`PrivacidadePage`** (`/privacidade`, pública): Política de Privacidade
+  (LGPD). O cadastro só linka pra ela (abre em outra aba) e o aceite grava a
+  versão. **Preencher `CONTROLLER_NAME` e `CONTACT`** no topo do arquivo antes
+  de publicar; mudou o texto, mude `VERSION` aqui e `PRIVACY_NOTICE_VERSION`
+  no backend.
+- **`AdminUsersPage`** (`/admin/senhas`, aba "Senhas"): busca aluno (nome, e-mail ou celular
+  inteiros) e "Redefinir senha", que mostra a senha provisória uma única vez.
+- O celular só aparece mascarado (`Me.phone`, `UserSearchResult.phone`).
+- **Excluir conta:** card no fim do `/perfil` (não aparece pra admin), com
+  confirmação e, pra conta com senha, a senha (`useDeleteAccount`, que como o
+  logout desinscreve o push e limpa o cache). O erro de senha volta como
+  400, não 401.
 
 ## Login com Google: fluxo de **redirect**, não popup
 

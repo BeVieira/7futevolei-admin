@@ -8,7 +8,6 @@ export { DatePickerButton } from "./DatePickerButton";
 export { ClassSessionCard } from "./ClassSessionCard";
 export { CourtLevelSelect } from "./CourtLevelSelect";
 export { CollapsibleSectionHeader } from "./CollapsibleSectionHeader";
-export { GuestBadge } from "./GuestBadge";
 export { Layout } from "./Layout";
 export { LevelBadge } from "./LevelBadge";
 export { Modal } from "./Modal";

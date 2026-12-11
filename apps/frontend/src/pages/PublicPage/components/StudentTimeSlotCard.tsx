@@ -2,22 +2,16 @@ import { CSSProperties, FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CourtLineups } from "./CourtLineups";
 import { PushNotificationsInvite } from "./PushNotificationsInvite";
-import { SignupInviteModal } from "./SignupInviteModal";
 import { WaitlistModal } from "./WaitlistModal";
 import { Button, ClassSessionCard } from "@components";
 import { PeopleIcon } from "@assets";
 import {
-  GuestEnrollmentSummary,
   Me,
   MyEnrollmentSummary,
-  Side,
   TimeSlotSummary,
-  authService,
   aulaService,
   enrollmentService,
-  useCancelGuestEnrollment,
   useCancelMyEnrollment,
-  useEnrollGuest,
   useEnrollStudent,
   useGetTimeSlotById,
 } from "@domain";
@@ -29,8 +23,6 @@ type Props = {
   // Inscrição do usuário logado neste horário (vem de "minhas aulas"), ou
   // `null` se não está inscrito.
   myEnrollment: MyEnrollmentSummary | null;
-  // Inscrição sem conta feita deste aparelho neste horário, ou `null`.
-  guestEnrollment: GuestEnrollmentSummary | null;
   // Abre o card já expandido e rola até ele — quem voltou do login pra
   // este horário (`?horario=<id>`).
   focused?: boolean;
@@ -43,7 +35,6 @@ export function StudentTimeSlotCard({
   timeSlot,
   me,
   myEnrollment,
-  guestEnrollment,
   focused = false,
 }: Props) {
   const navigate = useNavigate();
@@ -51,18 +42,9 @@ export function StudentTimeSlotCard({
   const [collapsed, setCollapsed] = useState(!focused);
   const [showForm, setShowForm] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
-  const [signupInviteOpen, setSignupInviteOpen] = useState(false);
   const [acceptsLockCommitment, setAcceptsLockCommitment] = useState(false);
   // Convite de notificações: só no card da inscrição que acabou de dar certo.
   const [showPushInvite, setShowPushInvite] = useState(false);
-  // Inscrição sem conta: nome e lado digitados, pré-preenchidos com os da
-  // última vez neste aparelho.
-  const [guestName, setGuestName] = useState(
-    () => enrollmentService.readGuestProfile().guestName ?? "",
-  );
-  const [guestSide, setGuestSide] = useState<Side | "">(
-    () => enrollmentService.readGuestProfile().side ?? "",
-  );
 
   useEffect(() => {
     if (focused) {
@@ -80,14 +62,12 @@ export function StudentTimeSlotCard({
     mySide !== null &&
     aulaService.isSideFullForLevel(timeSlot, mySide, me?.level ?? null);
   // Logado com nível: só entra em horário com turma do nível dele (o backend
-  // confere de novo). Convidado: o backend decide.
+  // confere de novo).
   const levelBlocked =
     me !== null && !aulaService.hasCourtForLevel(me.level, timeSlot.courts);
 
   const enrollMutation = useEnrollStudent(timeSlot.id);
   const cancelMutation = useCancelMyEnrollment(timeSlot.id);
-  const enrollGuestMutation = useEnrollGuest(timeSlot.id);
-  const cancelGuestMutation = useCancelGuestEnrollment(timeSlot.id);
 
   const { data: detail, isLoading: waitlistLoading } = useGetTimeSlotById(
     timeSlot.id,
@@ -116,22 +96,17 @@ export function StudentTimeSlotCard({
     });
   }
 
-  // Logado sem lado no perfil, vai escolher o lado e volta. Logado com tudo
-  // certo, a inscrição é direta — o formulário só aparece com a lista
-  // trancada, pra aceitar o compromisso. Sem login, primeiro o convite pra
-  // criar a conta (a não ser que já tenha dito "agora não" nesta visita) e,
-  // como convidado, o formulário de nome e lado.
+  // Sem conta não há inscrição: quem não está logado vai pro login (que
+  // oferece criar conta) e volta pra cá. Logado sem lado no perfil, vai
+  // escolher o lado e volta. Logado com tudo certo, a inscrição é direta —
+  // o formulário só aparece com a lista trancada, pra aceitar o compromisso.
   function participate() {
-    if (me && !me.preferredSide) {
-      navigate("/perfil", { state: { from: returnPath } });
+    if (!me) {
+      login();
       return;
     }
-    if (!me) {
-      if (authService.isSignupInviteDismissed()) {
-        openForm();
-      } else {
-        setSignupInviteOpen(true);
-      }
+    if (!me.preferredSide) {
+      navigate("/perfil", { state: { from: returnPath } });
       return;
     }
     if (timeSlot.isLocked) {
@@ -145,25 +120,10 @@ export function StudentTimeSlotCard({
     navigate("/login", { state: { from: returnPath } });
   }
 
-  function continueAsGuest() {
-    authService.dismissSignupInvite();
-    setSignupInviteOpen(false);
-    openForm();
-  }
-
   function handleSubmitForm(e: FormEvent) {
     e.preventDefault();
     if (timeSlot.isLocked && !acceptsLockCommitment) return;
-    if (me) {
-      enroll();
-      return;
-    }
-    const name = guestName.trim();
-    if (!name || !guestSide) return;
-    enrollGuestMutation.mutate(
-      { guestName: name, side: guestSide },
-      { onSuccess: closeForm },
-    );
+    enroll();
   }
 
   function handleCancel() {
@@ -177,18 +137,8 @@ export function StudentTimeSlotCard({
     participate();
   }
 
-  const submitting =
-    enrollMutation.isPending ||
-    cancelMutation.isPending ||
-    enrollGuestMutation.isPending ||
-    cancelGuestMutation.isPending;
-  const actionError =
-    enrollMutation.error ??
-    cancelMutation.error ??
-    enrollGuestMutation.error ??
-    cancelGuestMutation.error;
-  // Inscrição que este aparelho conhece: a da conta logada ou, sem ela, a
-  // feita sem conta.
+  const submitting = enrollMutation.isPending || cancelMutation.isPending;
+  const actionError = enrollMutation.error ?? cancelMutation.error;
   const enrolled = myEnrollment
     ? {
         name: me?.name ?? "",
@@ -197,15 +147,7 @@ export function StudentTimeSlotCard({
         court: myEnrollment.court,
         cancel: handleCancel,
       }
-    : guestEnrollment
-      ? {
-          name: guestEnrollment.enrollment.studentName,
-          status: guestEnrollment.enrollment.status,
-          classLevel: guestEnrollment.enrollment.classLevel,
-          court: null,
-          cancel: () => cancelGuestMutation.mutate(guestEnrollment.cancelToken),
-        }
-      : null;
+    : null;
 
   return (
     <div
@@ -238,15 +180,6 @@ export function StudentTimeSlotCard({
           onJoinWaitlist={
             enrolled || levelBlocked ? undefined : handleJoinWaitlist
           }
-        />
-      )}
-
-      {signupInviteOpen && (
-        <SignupInviteModal
-          timeSlot={timeSlot}
-          onLogin={login}
-          onContinueAsGuest={continueAsGuest}
-          onClose={() => setSignupInviteOpen(false)}
         />
       )}
 
@@ -342,44 +275,14 @@ export function StudentTimeSlotCard({
           <p className="rounded-md bg-raised px-3 py-2 text-sm text-muted">
             Este horário não tem turma do seu nível ({me?.level}).
           </p>
-        ) : showForm && (!me || mySide) ? (
+        ) : showForm && me && mySide ? (
           <form onSubmit={handleSubmitForm} className="flex flex-col gap-3">
-            {me && mySide ? (
-              <p className="text-sm text-muted">
-                Inscrevendo{" "}
-                <span className="font-medium text-ink">{me.name}</span> no lado{" "}
-                {enrollmentService.sideLabel(mySide).toLowerCase()}
-                {mySideFull ? " (lista de espera)" : ""}
-              </p>
-            ) : (
-              <>
-                <input
-                  type="text"
-                  required
-                  maxLength={100}
-                  placeholder="Seu nome"
-                  aria-label="Seu nome"
-                  value={guestName}
-                  onChange={e => setGuestName(e.target.value)}
-                  className="field"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  {(["LEFT", "RIGHT"] as const).map(side => (
-                    <label key={side} className="option">
-                      <input
-                        type="radio"
-                        required
-                        name={`guest-side-${timeSlot.id}`}
-                        value={side}
-                        checked={guestSide === side}
-                        onChange={() => setGuestSide(side)}
-                      />
-                      {enrollmentService.sideLabel(side)}
-                    </label>
-                  ))}
-                </div>
-              </>
-            )}
+            <p className="text-sm text-muted">
+              Inscrevendo{" "}
+              <span className="font-medium text-ink">{me.name}</span> no lado{" "}
+              {enrollmentService.sideLabel(mySide).toLowerCase()}
+              {mySideFull ? " (lista de espera)" : ""}
+            </p>
             {timeSlot.isLocked && (
               <div className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning-ink">
                 <p className="mb-2.5 font-medium">
@@ -402,9 +305,7 @@ export function StudentTimeSlotCard({
               <Button
                 type="submit"
                 disabled={
-                  submitting ||
-                  (timeSlot.isLocked && !acceptsLockCommitment) ||
-                  (!me && (!guestName.trim() || !guestSide))
+                  submitting || (timeSlot.isLocked && !acceptsLockCommitment)
                 }
               >
                 Confirmar
@@ -417,12 +318,19 @@ export function StudentTimeSlotCard({
         ) : (
           <div className="flex flex-col gap-1.5">
             <Button onClick={participate} disabled={submitting}>
-              {me && !mySide
-                ? "Escolher meu lado para participar"
-                : mySideFull
-                  ? "Entrar na lista de espera"
-                  : "Quero participar"}
+              {!me
+                ? "Entrar para participar"
+                : !mySide
+                  ? "Escolher meu lado para participar"
+                  : mySideFull
+                    ? "Entrar na lista de espera"
+                    : "Quero participar"}
             </Button>
+            {!me && (
+              <p className="text-xs text-muted">
+                Para se inscrever é preciso ter uma conta (Google ou celular).
+              </p>
+            )}
             {mySide && (
               <p className="text-xs text-muted">
                 {me?.level

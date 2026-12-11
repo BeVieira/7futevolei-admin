@@ -1,9 +1,91 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler";
-import { requireAuth } from "../lib/requireAuth";
-import { updateMyProfile } from "../controllers/user.controller";
+import { requireAdmin, requireAuth } from "../lib/requireAuth";
+import {
+  resetUserPassword,
+  searchUsers,
+  updateMyProfile,
+} from "../controllers/user.controller";
 
 export const userRouter = Router();
+
+/**
+ * @openapi
+ * /api/users:
+ *   get:
+ *     summary: Busca usuários cadastrados por nome ou e-mail exato (admin escolhendo quem inscrever)
+ *     tags: [Users]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Pedaço do nome ou o e-mail inteiro (sem diferenciar maiúsculas; o banco só guarda o hash do e-mail, então pedaço de e-mail não acha). Vazio lista os primeiros em ordem alfabética.
+ *     responses:
+ *       200:
+ *         description: Até 20 usuários, em ordem alfabética
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 $ref: "#/components/schemas/UserSearchResult"
+ *       400:
+ *         description: Parâmetro inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Usuário logado não é admin
+ */
+userRouter.get("/", requireAdmin, asyncHandler(searchUsers));
+
+/**
+ * @openapi
+ * /api/users/{id}/reset-password:
+ *   post:
+ *     summary: Redefine a senha de um aluno (cadastrado por celular) e devolve uma senha provisória
+ *     description: >
+ *       A senha provisória só aparece nesta resposta. O aluno é marcado pra
+ *       trocá-la (`mustChangePassword`) e todas as sessões dele caem.
+ *     tags: [Users]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Senha redefinida
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 temporaryPassword:
+ *                   type: string
+ *               required: [temporaryPassword]
+ *       400:
+ *         description: Id inválido
+ *       401:
+ *         description: Não autenticado
+ *       403:
+ *         description: Usuário logado não é admin
+ *       404:
+ *         description: Usuário não encontrado
+ *       409:
+ *         description: Conta Google, sem senha
+ */
+userRouter.post(
+  "/:id/reset-password",
+  requireAdmin,
+  asyncHandler(resetUserPassword),
+);
 
 /**
  * @openapi

@@ -53,7 +53,11 @@ export function NotifyClassesOpenedButton({ date, disabled }: Props) {
       {notifyMutation.isSuccess && (
         <p className="text-right text-xs text-muted">
           Aviso enviado para{" "}
-          {pluralize(notifyMutation.data.devicesNotified, "aparelho", "aparelhos")}
+          {pluralize(
+            notifyMutation.data.devicesNotified,
+            "aparelho",
+            "aparelhos",
+          )}
           .
         </p>
       )}

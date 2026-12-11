@@ -1,17 +1,30 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import {
+  AdminAccountDeletionError,
+  deleteOwnAccount,
+} from "../lib/account-service";
+import {
   ACCESS_COOKIE_MAX_AGE_MS,
   ACCESS_COOKIE_NAME,
+  AccountLockedError,
+  InvalidCredentialsError,
   InvalidSessionError,
   LEGACY_COOKIES,
+  NoPasswordError,
+  PhoneAlreadyRegisteredError,
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_PATH,
   SessionTokens,
+  SessionUser,
+  UserNotFoundError,
+  changePassword,
   decodeSessionTokenIgnoringExpiry,
   invalidateSession,
   issueSession,
+  loginWithPhone,
   refreshSession,
+  registerWithPhone,
   toUserProfile,
   upsertUserFromGoogle,
 } from "../lib/auth-service";
@@ -29,7 +42,13 @@ import {
   createLoginNonce,
 } from "../lib/login-nonce";
 import { prisma } from "../lib/prisma";
-import { googleRedirectLoginSchema } from "../schemas/auth.schema";
+import {
+  changePasswordSchema,
+  deleteAccountSchema,
+  googleRedirectLoginSchema,
+  loginWithPhoneSchema,
+  registerSchema,
+} from "../schemas/auth.schema";
 
 function setSessionCookies(res: Response, tokens: SessionTokens) {
   // Front (Vercel) chama a API por um rewrite (`vercel.json`) que proxeia
@@ -151,6 +170,127 @@ export async function loginWithGoogleRedirect(req: Request, res: Response) {
     const code = toLoginErrorCode(error);
     if (code) {
       res.redirect(303, `/login?erro=${code}`);
+      return;
+    }
+    throw error;
+  }
+}
+
+// Cadastro por celular + senha. Já abre a sessão (mesmos cookies do login).
+// 409 diz que o número já tem conta: o cadastro precisa dizer isso pro aluno
+// saber que deve entrar em vez de cadastrar (a rota tem rate limit por IP).
+export async function register(req: Request, res: Response) {
+  const result = registerSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  try {
+    const user = await registerWithPhone(result.data);
+    setSessionCookies(res, await issueSession(user));
+    res.status(201).json(toUserProfile(user));
+  } catch (error) {
+    if (error instanceof PhoneAlreadyRegisteredError) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+}
+
+export async function loginWithPhoneNumber(req: Request, res: Response) {
+  const result = loginWithPhoneSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  try {
+    const user = await loginWithPhone(result.data.phone, result.data.password);
+    setSessionCookies(res, await issueSession(user));
+    res.json(toUserProfile(user));
+  } catch (error) {
+    if (error instanceof InvalidCredentialsError) {
+      res.status(401).json({ error: error.message });
+      return;
+    }
+    if (error instanceof AccountLockedError) {
+      res.status(429).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+}
+
+export async function changeMyPassword(req: Request, res: Response) {
+  const result = changePasswordSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  const { id, sessionId } = res.locals.user as SessionUser;
+
+  try {
+    const user = await changePassword(
+      id,
+      sessionId,
+      result.data.currentPassword,
+      result.data.newPassword,
+    );
+    res.json(toUserProfile(user));
+  } catch (error) {
+    if (error instanceof InvalidCredentialsError) {
+      // 400, não 401: o front trata 401 como sessão caída e desloga.
+      res.status(400).json({ error: "Senha atual incorreta" });
+      return;
+    }
+    if (error instanceof AccountLockedError) {
+      res.status(429).json({ error: error.message });
+      return;
+    }
+    if (error instanceof NoPasswordError) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+}
+
+// Exclusão da própria conta (anonimização — ver lib/account-service.ts).
+// Derruba a sessão e limpa os cookies.
+export async function deleteMyAccount(req: Request, res: Response) {
+  const result = deleteAccountSchema.safeParse(req.body ?? {});
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  try {
+    await deleteOwnAccount(res.locals.user.id, result.data.password);
+    clearSessionCookies(res);
+    res.status(204).send();
+  } catch (error) {
+    if (error instanceof InvalidCredentialsError) {
+      // 400, não 401: o front trata 401 como sessão caída e desloga.
+      res.status(400).json({ error: "Senha incorreta" });
+      return;
+    }
+    if (error instanceof AccountLockedError) {
+      res.status(429).json({ error: error.message });
+      return;
+    }
+    if (error instanceof AdminAccountDeletionError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof UserNotFoundError) {
+      res.status(404).json({ error: error.message });
       return;
     }
     throw error;

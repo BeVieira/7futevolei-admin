@@ -16,25 +16,18 @@ export type EnrollmentSummary = {
   createdAt: string;
 };
 
-// Inscrição na visão do admin. Conta: `userId`; convidado: `guestId`; os
-// dois null = convidado legado (só o nome, de antes dos convidados
-// cadastrados). `level` é o nível atual da pessoa; `courtId`, a turma em que
-// está confirmada. Convidado não tem tela de comprovante.
+// Inscrição na visão do admin: `level` é o nível atual da pessoa;
+// `courtId`, a turma em que está confirmada.
 export type AdminEnrollmentSummary = EnrollmentSummary & {
-  userId: number | null;
-  guestId: number | null;
+  userId: number;
   level: ClassLevel | null;
   courtId: number | null;
   receipt: ReceiptSummary | null;
 };
 
-// Quem o admin está inscrevendo: uma conta (entra no lado do perfil), um
-// convidado cadastrado (no lado dele, ou no `side` escolhido) ou um
-// convidado novo pelo nome, com o lado escolhido na hora.
-export type AdminEnrollee =
-  | { userId: number }
-  | { guestId: number; side?: Side }
-  | { guestName: string; side: Side; level?: ClassLevel | null };
+// Quem o admin está inscrevendo: um usuário cadastrado (entra no lado do
+// perfil dele).
+export type AdminEnrollee = { userId: number };
 
 export type MyEnrollmentSummary = {
   enrollment: {
@@ -54,37 +47,4 @@ export type MyEnrollmentSummary = {
   // Turma em que está confirmado; null na espera ou aguardando nível.
   court: { id: number; classLevel: ClassLevel } | null;
   receipt: ReceiptSummary | null;
-};
-
-// Convidado sem conta se inscrevendo sozinho: nome digitado e lado.
-export type GuestEnrollee = { guestName: string; side: Side };
-
-// Inscrição de convidado feita deste aparelho, achada pelo código do
-// aparelho guardado no navegador (ver `enrollmentService`).
-export type GuestEnrollmentSummary = {
-  cancelToken: string;
-  timeSlotId: number;
-  enrollment: {
-    id: number;
-    studentName: string;
-    side: Side;
-    status: EnrollmentStatus;
-    classLevel: ClassLevel | null;
-    createdAt: string;
-  };
-};
-
-// Um convidado deste aparelho (pelos códigos guardados), oferecido pra
-// juntar ao perfil de quem logou.
-export type DeviceGuest = {
-  name: string;
-  level: ClassLevel | null;
-  enrollmentsCount: number;
-};
-
-// Resultado de juntar convidados numa pessoa: inscrições que passaram e as
-// que ficaram no convidado (o destino já estava naquele horário).
-export type GuestMergeResult = {
-  moved: number;
-  conflicts: number;
 };

@@ -1,15 +1,12 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requireAdmin, requireAuth } from "../lib/requireAuth";
 import { uploadReceiptFile } from "../lib/upload";
 import {
   addCourtHandler,
   adminCreateEnrollment,
-  cancelGuestEnrollment,
   cancelMyEnrollment,
   createEnrollment,
-  createGuestEnrollment,
   createTimeSlotsBulk,
   deleteCourtHandler,
   deleteTimeSlotHandler,
@@ -32,18 +29,6 @@ import {
 // Horários (onde o aluno se inscreve) e as turmas de cada um. Ver
 // DOMAIN_RULES.md, "Inscrição por horário".
 export const timeSlotRouter = Router();
-
-// Inscrição e cancelamento de convidado são públicos (sem conta) — sem
-// limite, um loop enchia os horários de nomes falsos. Folgado de propósito:
-// o limite é por IP e a turma inteira pode estar no mesmo Wi-Fi da arena.
-// Depende do `trust proxy` certo em src/index.ts.
-const guestEnrollmentRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Muitas tentativas. Tente novamente mais tarde." },
-});
 
 /**
  * @openapi
@@ -75,7 +60,7 @@ const guestEnrollmentRateLimit = rateLimit({
  *       403:
  *         description: Usuário logado não é admin
  *       404:
- *         description: Um dos usuários/convidados inscritos não existe (nada é criado)
+ *         description: Um dos usuários inscritos não existe (nada é criado)
  *       409:
  *         description: Horário já existe no dia, aluno sem lado no perfil ou a mesma pessoa duas vezes num horário (nada é criado)
  */
@@ -359,7 +344,7 @@ timeSlotRouter.delete(
  * @openapi
  * /api/time-slots/{id}/admin:
  *   get:
- *     summary: Detalhe do horário na visão do admin (quem é convidado, nível, turma, aguardando nível e comprovante)
+ *     summary: Detalhe do horário na visão do admin (nível, turma, aguardando nível e comprovante)
  *     tags: [TimeSlots]
  *     security:
  *       - cookieAuth: []
@@ -464,7 +449,7 @@ timeSlotRouter.post(
  * @openapi
  * /api/time-slots/{id}/enrollments/admin:
  *   post:
- *     summary: Admin inscreve um usuário cadastrado ou um convidado (existente ou novo) — qualquer nível
+ *     summary: Admin inscreve um usuário cadastrado — qualquer nível
  *     tags: [TimeSlots]
  *     security:
  *       - cookieAuth: []
@@ -490,7 +475,7 @@ timeSlotRouter.post(
  *       400:
  *         description: Payload inválido
  *       404:
- *         description: Horário, usuário ou convidado não encontrado
+ *         description: Horário ou usuário não encontrado
  *       409:
  *         description: Já inscrito ou usuário sem lado no perfil
  */
@@ -498,90 +483,6 @@ timeSlotRouter.post(
   "/:id/enrollments/admin",
   requireAdmin,
   asyncHandler(adminCreateEnrollment),
-);
-
-/**
- * @openapi
- * /api/time-slots/{id}/enrollments/guest:
- *   post:
- *     summary: Convidado sem conta se inscreve (nome + lado; o código do aparelho, se já tiver)
- *     description: Público, com limite por IP. Devolve `cancelToken`, o código do aparelho — o mesmo que veio, ou um novo.
- *     tags: [TimeSlots]
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             $ref: "#/components/schemas/GuestEnrollInput"
- *     responses:
- *       201:
- *         description: Inscrito
- *         content:
- *           application/json:
- *             schema:
- *               allOf:
- *                 - $ref: "#/components/schemas/EnrollmentResult"
- *                 - type: object
- *                   properties:
- *                     cancelToken:
- *                       type: string
- *       400:
- *         description: Payload inválido
- *       404:
- *         description: Horário não encontrado
- *       409:
- *         description: Este convidado já está no horário, ou o horário não tem turma do nível dele
- *       429:
- *         description: Muitas tentativas deste IP
- */
-timeSlotRouter.post(
-  "/:id/enrollments/guest",
-  guestEnrollmentRateLimit,
-  asyncHandler(createGuestEnrollment),
-);
-
-/**
- * @openapi
- * /api/time-slots/{id}/enrollments/guest/cancel:
- *   post:
- *     summary: Convidado sem conta cancela a própria vaga com o código do aparelho
- *     tags: [TimeSlots]
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: integer
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [cancelToken]
- *             properties:
- *               cancelToken:
- *                 type: string
- *     responses:
- *       200:
- *         description: Cancelado
- *       404:
- *         description: Código sem inscrição neste horário
- *       409:
- *         description: Lista trancada
- *       429:
- *         description: Muitas tentativas deste IP
- */
-timeSlotRouter.post(
-  "/:id/enrollments/guest/cancel",
-  guestEnrollmentRateLimit,
-  asyncHandler(cancelGuestEnrollment),
 );
 
 /**

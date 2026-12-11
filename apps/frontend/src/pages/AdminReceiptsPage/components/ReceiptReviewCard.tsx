@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Card, ClassSessionCard, GuestBadge } from "@components";
+import { Card, ClassSessionCard } from "@components";
 import {
   AdminEnrollmentSummary,
   aulaService,
@@ -113,7 +113,6 @@ function ReceiptReviewRow({ timeSlotId, enrollment }: RowProps) {
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
           <span className="font-medium text-ink">{enrollment.studentName}</span>
-          {enrollmentService.isGuest(enrollment) && <GuestBadge />}
           <span className="text-xs text-muted">
             {enrollmentService.sideLabel(enrollment.side)} ·{" "}
             {enrollment.listLabel}
@@ -130,9 +129,7 @@ function ReceiptReviewRow({ timeSlotId, enrollment }: RowProps) {
 
       {!receipt && (
         <p className="text-xs text-muted">
-          {enrollmentService.isGuest(enrollment)
-            ? "Convidado — não envia comprovante pelo app."
-            : "Sem comprovante enviado."}
+          Sem comprovante enviado.
         </p>
       )}
 

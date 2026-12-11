@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { DuplicateSuggestions } from "./components/DuplicateSuggestions";
 import { StudentLevelRow } from "./components/StudentLevelRow";
 import { AdminTabs, Card } from "@components";
 import {
@@ -15,8 +14,8 @@ const FILTERS: { key: StudentLevelFilter; label: string }[] = [
   { key: "all", label: "Todos" },
 ];
 
-// "Alunos": contas e convidados numa lista só, pra o admin dar o nível de
-// cada um — uma vez por pessoa. Abre em "Sem nível" (quem jogou mais
+// "Alunos": as contas numa lista só, pra o admin dar o nível de cada um —
+// uma vez por pessoa. Abre em "Sem nível" (quem jogou mais
 // recentemente primeiro): é a fila do que falta classificar.
 export function AdminStudentsPage() {
   const [filter, setFilter] = useState<StudentLevelFilter>("none");
@@ -24,7 +23,7 @@ export function AdminStudentsPage() {
   // Quem foi classificado agora continua na lista atual (mesmo saindo do
   // filtro) até trocar de filtro ou de busca — dá pra ver o que foi marcado
   // e corrigir um toque errado.
-  const [pinnedKeys, setPinnedKeys] = useState<Set<string>>(() => new Set());
+  const [pinnedIds, setPinnedIds] = useState<Set<number>>(() => new Set());
 
   const { data: students = [], isLoading, isError, error } = useGetStudents();
 
@@ -36,25 +35,25 @@ export function AdminStudentsPage() {
   const visible = useMemo(() => {
     const matching = students.filter(
       student =>
-        (pinnedKeys.has(studentService.studentKey(student)) ||
+        (pinnedIds.has(student.id) ||
           studentService.matchesLevelFilter(student, filter)) &&
         studentService.matchesNameSearch(student, search),
     );
     return studentService.sortForLevelFilter(matching, filter);
-  }, [students, filter, search, pinnedKeys]);
+  }, [students, filter, search, pinnedIds]);
 
   function changeFilter(next: StudentLevelFilter) {
     setFilter(next);
-    setPinnedKeys(new Set());
+    setPinnedIds(new Set());
   }
 
   function changeSearch(next: string) {
     setSearch(next);
-    setPinnedKeys(new Set());
+    setPinnedIds(new Set());
   }
 
-  function pin(key: string) {
-    setPinnedKeys(prev => (prev.has(key) ? prev : new Set(prev).add(key)));
+  function pin(id: number) {
+    setPinnedIds(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
   }
 
   return (
@@ -104,8 +103,6 @@ export function AdminStudentsPage() {
         </div>
       </div>
 
-      <DuplicateSuggestions students={students} />
-
       {isLoading && <p className="text-sm text-muted">Carregando...</p>}
       {isError && <p className="text-sm text-negative">{error.message}</p>}
 
@@ -120,16 +117,13 @@ export function AdminStudentsPage() {
       {visible.length > 0 && (
         <Card className="py-1">
           <ul className="flex flex-col divide-y divide-rule">
-            {visible.map(student => {
-              const key = studentService.studentKey(student);
-              return (
-                <StudentLevelRow
-                  key={key}
-                  student={student}
-                  onLevelChosen={() => pin(key)}
-                />
-              );
-            })}
+            {visible.map(student => (
+              <StudentLevelRow
+                key={student.id}
+                student={student}
+                onLevelChosen={() => pin(student.id)}
+              />
+            ))}
           </ul>
         </Card>
       )}

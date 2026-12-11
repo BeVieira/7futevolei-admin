@@ -10,15 +10,12 @@ import {
   CancelingEnrollee,
   Enrollee,
   EnrollmentNotFoundError,
-  GuestNotFoundError,
   LevelNotAvailableError,
   PreferredSideMissingError,
   TimeSlotLockedError,
   UserNotFoundError,
   cancelEnrollment,
-  createGuestDeviceToken,
   enrollInTimeSlot,
-  hashGuestDeviceToken,
   removeEnrollmentById,
   totalCapacityOf,
 } from "../lib/enrollment-service";
@@ -46,8 +43,6 @@ import {
   addCourtSchema,
   adminEnrollSchema,
   bulkCreateSchema,
-  guestCancelSchema,
-  guestEnrollSchema,
   notifyClassesOpenedSchema,
   updateCourtSchema,
   updateTimeSlotSchema,
@@ -109,7 +104,6 @@ function respondWithKnownError(res: Response, error: unknown): boolean {
   }
   if (
     error instanceof UserNotFoundError ||
-    error instanceof GuestNotFoundError ||
     error instanceof EnrollmentNotFoundError
   ) {
     res.status(404).json({ error: error.message });
@@ -126,15 +120,12 @@ function respondWithKnownError(res: Response, error: unknown): boolean {
 }
 
 type EnrollmentWithNames = Enrollment & {
-  user: { name: string } | null;
-  guest: { name: string } | null;
+  user: { name: string };
 };
 
-// Nome exibido: o nome atual do usuário ou do convidado, ou o nome digitado
-// no convidado legado. `?? ""` só cobre um estado que o CHECK da migration
-// impede (sem nenhum dos três).
+// Nome exibido: sempre o nome atual do usuário.
 function displayNameOf(e: EnrollmentWithNames): string {
-  return e.user?.name ?? e.guest?.name ?? e.guestName ?? "";
+  return e.user.name;
 }
 
 function serializeCourt(court: Court) {
@@ -221,7 +212,7 @@ function serializeLineups(
 }
 
 // Visão pública de uma inscrição no detalhe do horário: nome, lado e o
-// nível da turma (pra agrupar a espera) — quem é usuário/convidado, o nível
+// nível da turma (pra agrupar a espera) — o nível
 // da pessoa e os comprovantes ficam só na visão do admin.
 function serializeEnrollmentForPublic(e: EnrollmentWithNames) {
   return {
@@ -234,20 +225,17 @@ function serializeEnrollmentForPublic(e: EnrollmentWithNames) {
 }
 
 type AdminEnrollmentRow = Enrollment & {
-  user: { name: string; level: string | null } | null;
-  guest: { name: string; level: string | null } | null;
+  user: { name: string; level: string | null };
   receipt: Receipt | null;
 };
 
-// `userId` e `guestId` nulos = convidado legado (só nome, sem cadastro).
 // `level` é o nível atual da pessoa; `classLevel`, o da turma em que a
 // inscrição entrou.
 function serializeEnrollmentForAdmin(e: AdminEnrollmentRow) {
   return {
     ...serializeEnrollmentForPublic(e),
     userId: e.userId,
-    guestId: e.guestId,
-    level: e.user?.level ?? e.guest?.level ?? null,
+    level: e.user.level,
     courtId: e.courtId,
     receipt: e.receipt
       ? {
@@ -402,7 +390,7 @@ export async function getTimeSlotById(req: Request, res: Response) {
 }
 
 // Detalhe do admin (rota própria com `requireAdmin`): cada inscrição traz
-// quem é (usuário/convidado), o nível, a quadra e o comprovante.
+// o nível, a quadra e o comprovante.
 export async function getTimeSlotAdminDetail(req: Request, res: Response) {
   const id = parseId(req.params.id);
 
@@ -418,7 +406,6 @@ export async function getTimeSlotAdminDetail(req: Request, res: Response) {
               include: {
                 receipt: true,
                 user: { select: { name: true, level: true } },
-                guest: { select: { name: true, level: true } },
               },
             },
           },
@@ -536,13 +523,10 @@ export async function deleteCourtHandler(req: Request, res: Response) {
   }
 }
 
-// `extra` entra junto no corpo da resposta (ex: o código do aparelho do
-// convidado que se inscreveu sozinho).
 async function respondWithEnrollment(
   res: Response,
   timeSlotId: number,
   enrollee: Enrollee,
-  extra: Record<string, unknown> = {},
 ) {
   try {
     const { enrollment, ...counters } = await enrollInTimeSlot(
@@ -555,7 +539,6 @@ async function respondWithEnrollment(
         id: enrollment.id,
         timeSlotId: enrollment.timeSlotId,
         userId: enrollment.userId,
-        guestId: enrollment.guestId,
         studentName: displayNameOf(enrollment),
         side: enrollment.side,
         status: enrollment.status,
@@ -563,7 +546,6 @@ async function respondWithEnrollment(
         createdAt: enrollment.createdAt,
       },
       ...counters,
-      ...extra,
     });
   } catch (error) {
     if (respondWithKnownError(res, error)) return;
@@ -583,8 +565,7 @@ export async function createEnrollment(req: Request, res: Response) {
   await respondWithEnrollment(res, id, { userId: res.locals.user.id });
 }
 
-// Admin inscrevendo um usuário cadastrado ou um convidado (existente ou
-// novo) — mesma regra de turma por nível que o aluno.
+// Admin inscrevendo um usuário cadastrado — mesma regra de turma por nível que o aluno.
 export async function adminCreateEnrollment(req: Request, res: Response) {
   const id = parseId(req.params.id);
 
@@ -601,38 +582,6 @@ export async function adminCreateEnrollment(req: Request, res: Response) {
   }
 
   await respondWithEnrollment(res, id, result.data);
-}
-
-// Convidado se inscrevendo sozinho, sem conta: nome e lado no payload, e o
-// código do aparelho se ele já tiver um. A resposta devolve o código
-// (`cancelToken`) — novo, ou o mesmo que veio — que o aparelho guarda pra
-// mostrar a vaga, cancelar e ser reconhecido da próxima vez.
-export async function createGuestEnrollment(req: Request, res: Response) {
-  const id = parseId(req.params.id);
-
-  if (id === null) {
-    res.status(404).json({ error: "Time slot not found" });
-    return;
-  }
-
-  const result = guestEnrollSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({ error: result.error.flatten() });
-    return;
-  }
-
-  const { deviceToken, ...guest } = result.data;
-  const { token, hash } = deviceToken
-    ? { token: deviceToken, hash: hashGuestDeviceToken(deviceToken) }
-    : createGuestDeviceToken();
-
-  await respondWithEnrollment(
-    res,
-    id,
-    { ...guest, deviceTokenHash: hash },
-    { cancelToken: token },
-  );
 }
 
 export async function removeEnrollment(req: Request, res: Response) {
@@ -661,28 +610,6 @@ export async function cancelMyEnrollment(req: Request, res: Response) {
   }
 
   await respondWithCancel(res, id, { userId: res.locals.user.id });
-}
-
-// Convidado cancelando a própria inscrição com o código do aparelho. Código
-// errado ou de outro horário responde 404, igual a "não inscrito".
-export async function cancelGuestEnrollment(req: Request, res: Response) {
-  const id = parseId(req.params.id);
-
-  if (id === null) {
-    res.status(404).json({ error: "Time slot not found" });
-    return;
-  }
-
-  const result = guestCancelSchema.safeParse(req.body);
-
-  if (!result.success) {
-    res.status(400).json({ error: result.error.flatten() });
-    return;
-  }
-
-  await respondWithCancel(res, id, {
-    guestDeviceTokenHash: hashGuestDeviceToken(result.data.cancelToken),
-  });
 }
 
 async function respondWithCancel(

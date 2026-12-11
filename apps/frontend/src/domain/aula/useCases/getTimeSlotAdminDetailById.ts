@@ -11,7 +11,7 @@ async function getTimeSlotAdminDetailById(id: number) {
   }
 }
 
-// Detalhe do horário na visão do admin: quem é convidado, o nível de cada
+// Detalhe do horário na visão do admin: o nível de cada
 // inscrito, a quadra e os comprovantes. Rota protegida por `requireAdmin` —
 // uma sessão vencida responde 401 e o `apiFetch` renova antes de repetir, em
 // vez de cair silenciosamente na visão pública.

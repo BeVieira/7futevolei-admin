@@ -4,8 +4,6 @@ import { MAX_COURTS_PER_TIME_SLOT } from "../lib/time-slot-service";
 
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-const sideSchema = z.enum(["LEFT", "RIGHT"]);
-
 // Nível de uma turma: obrigatório — a turma é exclusiva daquele nível.
 const courtLevelSchema = z.enum(CLASS_LEVELS);
 
@@ -45,29 +43,11 @@ export const updateCourtSchema = z
 // Aluno se inscrevendo não manda corpo: quem é vem da sessão e o lado vem
 // do perfil (`User.preferredSide`).
 
-// Admin inscrevendo: um usuário cadastrado (`userId`, entra no lado do
-// perfil dele), um convidado que já existe (`guestId`, no lado dele ou no
-// `side` informado) ou um convidado novo pelo nome (`guestName` + `side`).
-// `.strict()` faz o payload com campos de dois ramos falhar (sem ele, o
-// primeiro ramo aceitaria e descartaria o resto em silêncio).
-export const adminEnrollSchema = z.union([
-  z.object({ userId: z.number().int().positive() }).strict(),
-  z
-    .object({
-      guestId: z.number().int().positive(),
-      side: sideSchema.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      side: sideSchema,
-      guestName: z.string().trim().min(1).max(100),
-      // Convidado novo já com nível, se o admin souber; sem ele, a inscrição
-      // fica "aguardando nível".
-      level: z.enum(CLASS_LEVELS).nullable().optional(),
-    })
-    .strict(),
-]);
+// Admin inscrevendo: sempre um usuário cadastrado (`userId`, entra no lado
+// do perfil dele).
+export const adminEnrollSchema = z
+  .object({ userId: z.number().int().positive() })
+  .strict();
 
 // Postar o rascunho de um dia: cada horário tem suas turmas (cada uma de um
 // nível) e as inscrições que o admin montou no rascunho, na ordem em que entram (a
@@ -92,30 +72,6 @@ export const bulkCreateSchema = z.object({
       { message: "Horário repetido no rascunho" },
     ),
   lockAt: z.string().regex(timeRegex, "Expected HH:MM format").optional(),
-});
-
-// Código do aparelho do convidado sem conta (ver `createGuestDeviceToken`).
-const guestDeviceTokenSchema = z.string().min(1).max(100);
-
-// Convidado se inscrevendo sozinho, sem conta: nome digitado e o lado. Se o
-// aparelho já tem um código de convidado, manda junto — é assim que o
-// backend reconhece a mesma pessoa (e o nível que o admin deu a ela).
-export const guestEnrollSchema = z
-  .object({
-    side: sideSchema,
-    guestName: z.string().trim().min(1).max(100),
-    deviceToken: guestDeviceTokenSchema.optional(),
-  })
-  .strict();
-
-export const guestCancelSchema = z.object({
-  cancelToken: guestDeviceTokenSchema,
-});
-
-// O aparelho pergunta pelas inscrições dos códigos que guardou; o limite só
-// segura um payload absurdo (o front guarda bem menos que isso).
-export const guestLookupSchema = z.object({
-  cancelTokens: z.array(guestDeviceTokenSchema).max(100),
 });
 
 // Admin disparando o aviso "turmas abertas" do dia `date`. `force` confirma

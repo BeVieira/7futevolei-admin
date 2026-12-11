@@ -13,8 +13,8 @@ async function searchStudents(search: string) {
   }
 }
 
-// Admin escolhendo quem inscrever: busca contas e convidados por nome (ou
-// e-mail inteiro da conta). Só busca a partir de 2 caracteres; enquanto a
+// Admin escolhendo quem inscrever: busca contas por nome (ou
+// e-mail ou celular inteiro). Só busca a partir de 2 caracteres; enquanto a
 // próxima busca não chega, a lista anterior continua na tela.
 export function useSearchStudents(search: string) {
   const trimmed = search.trim();

@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { GuestClaimBanner } from "./components/GuestClaimBanner";
 import { StudentTimeSlotCard } from "./components/StudentTimeSlotCard";
 import { CalendarModal, DatePickerButton } from "@components";
 import {
   enrollmentService,
-  useGetGuestEnrollments,
   useGetMe,
   useGetMyEnrollments,
   useGetNextAvailableDate,
@@ -46,10 +44,6 @@ export function PublicPage() {
   const { data: myEnrollments = [] } = useGetMyEnrollments({
     enabled: Boolean(me),
   });
-  // Inscrições sem conta feitas deste aparelho (logado ou não — quem se
-  // inscreveu sem conta e depois logou continua vendo e cancelando a vaga).
-  const { data: guestEnrollments = [] } = useGetGuestEnrollments();
-
   const courtsCount = timeSlots.reduce(
     (sum, slot) => sum + slot.courts.length,
     0,
@@ -70,8 +64,6 @@ export function PublicPage() {
         </div>
         <DatePickerButton date={date} onClick={() => setCalendarOpen(true)} />
       </div>
-
-      {me && <GuestClaimBanner />}
 
       {calendarOpen && date && (
         <CalendarModal
@@ -104,10 +96,6 @@ export function PublicPage() {
               focused={timeSlot.id === focusedTimeSlotId}
               myEnrollment={enrollmentService.findMyEnrollmentInTimeSlot(
                 myEnrollments,
-                timeSlot.id,
-              )}
-              guestEnrollment={enrollmentService.findGuestEnrollmentInTimeSlot(
-                guestEnrollments,
                 timeSlot.id,
               )}
             />

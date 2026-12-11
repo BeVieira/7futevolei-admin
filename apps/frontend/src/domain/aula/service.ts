@@ -175,8 +175,8 @@ function placeInTurma<C extends PlacementCourt>(
 }
 
 // Se alguém desse nível, nesse lado, entraria na lista de espera agora.
-// Sem nível não entra em espera (fica aguardando nível); o convidado não
-// sabe o próprio nível na tela — a dica é aproximada, o backend decide.
+// Sem nível não entra em espera (fica aguardando nível); quem não está
+// logado não tem nível na tela — a dica é aproximada, o backend decide.
 function isSideFullForLevel(
   slot: TimeSlotSummary,
   side: "LEFT" | "RIGHT",
@@ -271,16 +271,9 @@ function migrateLegacyDraftTimeSlot(slot: {
         if (seenUsers.has(enrollee.userId)) continue;
         seenUsers.add(enrollee.userId);
         enrollees.push({
-          ...(enrollee as Omit<
-            Extract<ClassDraftEnrollee, { userId: number }>,
-            "level"
-          >),
+          ...(enrollee as Omit<ClassDraftEnrollee, "level">),
           level: null,
         });
-      } else {
-        enrollees.push(
-          enrollee as Extract<ClassDraftEnrollee, { guestName: string }>,
-        );
       }
     }
   }
@@ -324,7 +317,14 @@ function readClassDraft(): ClassDraft | null {
         return null;
       }
       if (Array.isArray(slot.enrollees)) {
-        timeSlots.push(withCourtLevels(slot));
+        // Inscrição só pelo nome (convidado, de antes do fim do convidado)
+        // não existe mais: sai do rascunho.
+        timeSlots.push(
+          withCourtLevels({
+            ...slot,
+            enrollees: slot.enrollees.filter(e => "userId" in e),
+          }),
+        );
       } else if (
         slot.courts.every(court =>
           Array.isArray((court as unknown as LegacyDraftCourt).enrollees),
@@ -481,31 +481,20 @@ function removeTimeSlotFromDraft(
   };
 }
 
-// A mesma pessoa (conta ou convidado cadastrado) já está no horário?
-// Convidado novo, só pelo nome, não tem como comparar.
+// A mesma conta já está no horário?
 function isEnrolleeInDraftTimeSlot(
   slot: ClassDraftTimeSlot,
   enrollee: ClassDraftEnrollee,
 ): boolean {
-  return slot.enrollees.some(
-    e =>
-      ("userId" in e && "userId" in enrollee && e.userId === enrollee.userId) ||
-      ("guestId" in e &&
-        "guestId" in enrollee &&
-        e.guestId === enrollee.guestId),
-  );
+  return slot.enrollees.some(e => e.userId === enrollee.userId);
 }
 
 function draftEnrolleeName(enrollee: ClassDraftEnrollee): string {
-  return "guestName" in enrollee ? enrollee.guestName : enrollee.name;
+  return enrollee.name;
 }
 
 function draftEnrolleeLevel(enrollee: ClassDraftEnrollee): ClassLevel | null {
-  return "level" in enrollee ? (enrollee.level ?? null) : null;
-}
-
-function isDraftEnrolleeGuest(enrollee: ClassDraftEnrollee): boolean {
-  return !("userId" in enrollee);
+  return enrollee.level;
 }
 
 // Mesma regra do backend ao postar (`placeInTurma`), na ordem do rascunho:
@@ -590,13 +579,7 @@ function buildCreateTimeSlotsInput(
     timeSlots: draft.timeSlots.map(slot => ({
       startTime: slot.startTime,
       courts: slot.courts.map(court => ({ classLevel: court.classLevel })),
-      enrollees: slot.enrollees.map(e =>
-        "userId" in e
-          ? { userId: e.userId }
-          : "guestId" in e
-            ? { guestId: e.guestId, side: e.side }
-            : { guestName: e.guestName, side: e.side, level: e.level ?? null },
-      ),
+      enrollees: slot.enrollees.map(e => ({ userId: e.userId })),
     })),
   };
 }
@@ -642,7 +625,6 @@ export const aulaService = {
   isEnrolleeInDraftTimeSlot,
   draftEnrolleeName,
   draftEnrolleeLevel,
-  isDraftEnrolleeGuest,
   previewDraftTimeSlot,
   draftHasProblems,
   countDraftCourts,

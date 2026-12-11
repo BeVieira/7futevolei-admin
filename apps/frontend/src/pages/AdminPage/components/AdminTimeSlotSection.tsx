@@ -89,22 +89,13 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
 
   const day = detail.date.slice(0, 10);
   const courts = [...detail.courts].sort((a, b) => a.id - b.id);
-  const sideCapacity = aulaService.getSideCapacity(detail.courts);
-  const leftCount = detail.confirmed.filter(e => e.side === "LEFT").length;
-  const rightCount = detail.confirmed.filter(e => e.side === "RIGHT").length;
   const totalEnrolled =
     detail.confirmedCount + detail.waitlistCount + detail.awaiting.length;
   const canAddCourt = detail.courts.length < aulaService.MAX_COURTS;
   const canRemoveCourt = detail.courts.length > 1;
 
   function classify(enrollment: AdminEnrollmentSummary, level: ClassLevel) {
-    const student =
-      enrollment.userId !== null
-        ? { kind: "user" as const, id: enrollment.userId }
-        : enrollment.guestId !== null
-          ? { kind: "guest" as const, id: enrollment.guestId }
-          : null;
-    if (student) setLevelMutation.mutate({ student, level });
+    setLevelMutation.mutate({ student: { id: enrollment.userId }, level });
   }
 
   return (
@@ -114,10 +105,6 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
       {addingStudent ? (
         <div className="sm:max-w-md">
           <AdminEnrollForm
-            formId={`time-slot-${timeSlotId}`}
-            sideCapacity={sideCapacity}
-            leftCount={leftCount}
-            rightCount={rightCount}
             onSubmit={({ enrollee }) =>
               enrollMutation.mutate(enrollee, { onSuccess: closeEnrollForm })
             }
@@ -196,8 +183,6 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
           </p>
           <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
             {detail.awaiting.map(enrollment => {
-              const legacy =
-                enrollment.userId === null && enrollment.guestId === null;
               return (
                 <li key={enrollment.id} className="flex flex-col gap-1.5 py-2">
                   <div className="flex items-center justify-between gap-2 text-sm">
@@ -213,25 +198,23 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
                       Remover
                     </button>
                   </div>
-                  {!legacy && (
-                    <div
-                      role="group"
-                      aria-label={`Nível de ${enrollment.studentName}`}
-                      className="grid grid-cols-3 gap-1"
-                    >
-                      {CLASS_LEVELS.map(level => (
-                        <button
-                          key={level}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => classify(enrollment, level)}
-                          className="min-h-[36px] rounded border border-control bg-card px-2 text-xs font-medium text-ink hover:border-accent disabled:opacity-50"
-                        >
-                          {level}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div
+                    role="group"
+                    aria-label={`Nível de ${enrollment.studentName}`}
+                    className="grid grid-cols-3 gap-1"
+                  >
+                    {CLASS_LEVELS.map(level => (
+                      <button
+                        key={level}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => classify(enrollment, level)}
+                        className="min-h-[36px] rounded border border-control bg-card px-2 text-xs font-medium text-ink hover:border-accent disabled:opacity-50"
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
                 </li>
               );
             })}

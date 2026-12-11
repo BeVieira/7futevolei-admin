@@ -11,7 +11,7 @@ async function getStudents() {
   }
 }
 
-// Todos os alunos (contas + convidados), pra tela "Alunos" filtrar e
+// Todos os alunos (contas), pra tela "Alunos" filtrar e
 // classificar no aparelho.
 export function useGetStudents() {
   return useQuery({

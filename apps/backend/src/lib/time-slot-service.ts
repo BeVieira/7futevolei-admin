@@ -1,8 +1,7 @@
-import { Prisma, Side } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   AlreadyEnrolledError,
-  GuestNotFoundError,
   LevelNotAvailableError,
   PreferredSideMissingError,
   UserNotFoundError,
@@ -59,13 +58,8 @@ export class CourtNotEmptyError extends Error {
   }
 }
 
-// Quem o admin inscreve: usuário cadastrado (lado do perfil), convidado que
-// já existe (lado dele, ou o informado) ou convidado novo pelo nome (com o
-// nível, se o admin já souber).
-export type AdminEnrollee =
-  | { userId: number }
-  | { guestId: number; side?: Side }
-  | { guestName: string; side: Side; level?: string | null };
+// Quem o admin inscreve: sempre um usuário cadastrado (lado do perfil).
+export type AdminEnrollee = { userId: number };
 
 export type NewTimeSlot = {
   startTime: string;
@@ -78,10 +72,7 @@ export const timeSlotWithEnrollments = {
   courts: { orderBy: { id: "asc" } },
   enrollments: {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: {
-      user: { select: { name: true } },
-      guest: { select: { name: true } },
-    },
+    include: { user: { select: { name: true } } },
   },
 } satisfies Prisma.TimeSlotInclude;
 
@@ -106,25 +97,13 @@ export async function createTimeSlotsWithEnrollees(
     if (existing) throw new TimeSlotAlreadyExistsError(existing.startTime);
 
     const enrollees = slots.flatMap(s => s.enrollees);
-    const userIds = [
-      ...new Set(enrollees.flatMap(e => ("userId" in e ? [e.userId] : []))),
-    ];
-    const guestIds = [
-      ...new Set(enrollees.flatMap(e => ("guestId" in e ? [e.guestId] : []))),
-    ];
+    const userIds = [...new Set(enrollees.map(e => e.userId))];
 
-    const [users, guests] = await Promise.all([
-      tx.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, name: true, preferredSide: true, level: true },
-      }),
-      tx.guest.findMany({
-        where: { id: { in: guestIds } },
-        select: { id: true, name: true, side: true, level: true },
-      }),
-    ]);
+    const users = await tx.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true, preferredSide: true, level: true },
+    });
     const usersById = new Map(users.map(u => [u.id, u]));
-    const guestsById = new Map(guests.map(g => [g.id, g]));
 
     for (const userId of userIds) {
       const user = usersById.get(userId);
@@ -135,27 +114,16 @@ export async function createTimeSlotsWithEnrollees(
         );
       }
     }
-    for (const guestId of guestIds) {
-      if (!guestsById.has(guestId)) throw new GuestNotFoundError();
-    }
 
     for (const slot of slots) {
-      const seen = new Set<string>();
+      const seen = new Set<number>();
       for (const enrollee of slot.enrollees) {
-        if ("guestName" in enrollee) continue;
-        const [key, name] =
-          "userId" in enrollee
-            ? [`user-${enrollee.userId}`, usersById.get(enrollee.userId)!.name]
-            : [
-                `guest-${enrollee.guestId}`,
-                guestsById.get(enrollee.guestId)!.name,
-              ];
-        if (seen.has(key)) {
+        if (seen.has(enrollee.userId)) {
           throw new AlreadyEnrolledError(
-            `${name} está duas vezes no mesmo horário`,
+            `${usersById.get(enrollee.userId)!.name} está duas vezes no mesmo horário`,
           );
         }
-        seen.add(key);
+        seen.add(enrollee.userId);
       }
     }
 
@@ -185,39 +153,11 @@ export async function createTimeSlotsWithEnrollees(
       const taken = new Map<string, number>();
 
       for (const enrollee of slot.enrollees) {
-        let who: { userId: number } | { guestId: number };
-        let side: Side;
-        let level: string | null;
-        let name: string;
-        if ("userId" in enrollee) {
-          const user = usersById.get(enrollee.userId)!;
-          who = { userId: user.id };
-          side = user.preferredSide!;
-          level = user.level;
-          name = user.name;
-        } else if ("guestId" in enrollee) {
-          const guest = guestsById.get(enrollee.guestId)!;
-          side = enrollee.side ?? guest.side;
-          if (side !== guest.side) {
-            await tx.guest.update({ where: { id: guest.id }, data: { side } });
-            guestsById.set(guest.id, { ...guest, side });
-          }
-          who = { guestId: guest.id };
-          level = guest.level;
-          name = guest.name;
-        } else {
-          const guest = await tx.guest.create({
-            data: {
-              name: enrollee.guestName,
-              side: enrollee.side,
-              level: enrollee.level ?? null,
-            },
-          });
-          who = { guestId: guest.id };
-          side = enrollee.side;
-          level = guest.level;
-          name = guest.name;
-        }
+        const user = usersById.get(enrollee.userId)!;
+        const who = { userId: user.id };
+        const side = user.preferredSide!;
+        const level = user.level;
+        const name = user.name;
 
         let placement: {
           status: "CONFIRMED" | "WAITLISTED" | "AWAITING_LEVEL";

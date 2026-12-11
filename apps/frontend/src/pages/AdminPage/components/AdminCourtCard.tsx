@@ -3,7 +3,6 @@ import {
   Button,
   ClassSessionCard,
   CourtLevelSelect,
-  GuestBadge,
   LevelBadge,
 } from "@components";
 import { PeopleIcon } from "@assets";
@@ -280,20 +279,16 @@ function EnrollmentList({
   );
 }
 
-// Nome, nível atual e lado, com a etiqueta "convidado" pra quem não tem
-// conta. Convidado legado (só o nome, sem cadastro) não tem nível.
+// Nome, nível atual e lado.
 export function EnrollmentLabel({
   enrollment,
 }: {
   enrollment: AdminEnrollmentSummary;
 }) {
-  const isLegacyGuest =
-    enrollment.userId === null && enrollment.guestId === null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
       <span className="font-medium text-ink">{enrollment.studentName}</span>
-      {enrollmentService.isGuest(enrollment) && <GuestBadge />}
-      {!isLegacyGuest && <LevelBadge level={enrollment.level} />}
+      <LevelBadge level={enrollment.level} />
       <span className="text-xs text-muted">
         {enrollmentService.sideLabel(enrollment.side)}
       </span>

@@ -4,6 +4,7 @@ const TABS = [
   { to: "/admin", label: "Turmas" },
   { to: "/admin/alunos", label: "Alunos" },
   { to: "/admin/cobranca", label: "Cobrança" },
+  { to: "/admin/senhas", label: "Senhas" },
 ];
 
 export function AdminTabs() {

@@ -32,7 +32,9 @@ Sistema de gestão de aulas extraordinárias de futevôlei: o admin cria o dia d
    (`GOOGLE_CLIENT_ID`), e entra como admin quem tiver o e-mail em
    `ADMIN_EMAILS` (ambos em `apps/backend/.env`). `EMAIL_HASH_KEY` e
    `EMAIL_ENCRYPTION_KEY` (cada uma com `openssl rand -hex 32`) também são
-   obrigatórias: o e-mail só vai pro banco como hash + criptografado.
+   obrigatórias: o e-mail só vai pro banco como hash + criptografado. O
+   mesmo vale pro celular da conta por celular + senha: `PHONE_HASH_KEY` e
+   `PHONE_ENCRYPTION_KEY` (também `openssl rand -hex 32` cada).
 
 3. Só quando você **mudar o schema do Prisma** (`apps/backend/prisma/schema.prisma`)
    é que precisa criar uma migration nova manualmente:
@@ -102,14 +104,12 @@ acessa o ambiente local (banco de dev incluído).
 - Escolher a data e ver os horários daquele dia (um card por horário).
 - Ver, por horário: as turmas por nível, com quem está em cada lado e
   quantos esperam vaga em cada nível.
-- Se inscrever **no horário** — com conta, em 1 toque no lado do perfil;
-  sem conta, depois do convite pra criar a conta, informando nome e lado.
-  O sistema coloca na 1ª turma do nível da pessoa com vaga no lado dela, ou
-  na lista de espera daquele nível; sem turma do nível no horário, não
-  entra. Sem nível, a inscrição fica "aguardando nível" até o professor
-  classificar.
-- Quem se inscreveu como convidado e depois criou a conta no mesmo
-  aparelho pode juntar as inscrições (e o nível) ao perfil.
+- Se inscrever **no horário**, com conta (Google, ou celular + senha) e em
+  1 toque no lado do perfil; quem não está logado vai pro login e volta
+  pra mesma tela. O sistema coloca na 1ª turma do nível da pessoa com vaga
+  no lado dela, ou na lista de espera daquele nível; sem turma do nível no
+  horário, não entra. Sem nível, a inscrição fica "aguardando nível" até o
+  professor classificar.
 - Ver a lista de espera de cada nível (nome + lado), num modal.
 - Entrar na lista de espera diretamente por esse modal.
 - Cancelar a própria inscrição — enquanto a lista do horário não estiver
@@ -130,12 +130,12 @@ acessa o ambiente local (banco de dev incluído).
   dias que já têm turma cadastrada.
 - Criar os horários de um dia como **rascunho**: um ou mais horários, cada
   um com uma ou mais turmas (até 8), cada turma exclusiva de um nível. O
-  rascunho fica só no navegador do admin, que já pode inscrever alunos e
-  convidados em cada horário (com a previsão de turma/espera); "Postar
+  rascunho fica só no navegador do admin, que já pode inscrever alunos
+  cadastrados em cada horário (com a previsão de turma/espera); "Postar
   turmas" publica tudo de uma vez (ver `DOMAIN_RULES.md`).
-- Dar o nível de cada aluno (contas e convidados) — uma vez por pessoa —
-  na aba **Alunos** ou direto no horário, em "Aguardando nível" (a pessoa
-  entra na turma na hora); e juntar cadastros duplicados.
+- Dar o nível de cada aluno — uma vez por pessoa — na aba **Alunos** ou
+  direto no horário, em "Aguardando nível" (a pessoa entra na turma na
+  hora). Redefinir a senha de quem entrou por celular, na aba **Senhas**.
 - Definir um horário de trava de lista (opcional) no rascunho — vale
   para todas as turmas dele.
 - Editar um horário já postado: em cada turma, "Editar" (nível — só com a
@@ -157,7 +157,7 @@ lista, fuso horário) estão em [`DOMAIN_RULES.md`](./DOMAIN_RULES.md).
   onde o aluno se inscreve.
 - `Court`: uma turma (quadra) do horário, exclusiva de um nível, com
   capacidade.
-- `User` / `Guest`: conta e convidado, cada um com o nível dado pelo admin.
+- `User`: conta (Google ou celular + senha), com o nível dado pelo admin.
 - `Enrollment`: uma inscrição num horário — `CONFIRMED` numa turma,
   `WAITLISTED` na espera de um nível ou `AWAITING_LEVEL` (sem nível ainda).
 

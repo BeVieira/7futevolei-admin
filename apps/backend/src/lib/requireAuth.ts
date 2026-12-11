@@ -28,7 +28,7 @@ async function authenticate(
       return null;
     }
 
-    return { id: payload.sub, role: payload.role };
+    return { id: payload.sub, role: payload.role, sessionId: payload.sid };
   } catch {
     res.status(401).json({ error: "Sessão inválida ou expirada" });
     return null;

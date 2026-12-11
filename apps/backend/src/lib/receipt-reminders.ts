@@ -28,9 +28,8 @@ export type ReceiptReminderResult = {
 };
 
 /**
- * Lembrete de cobrança: avisa cada inscrito **confirmado** (com conta — não
- * convidado) que ainda não enviou comprovante, uma vez, depois que a aula
- * termina. Idempotente: pode rodar quantas vezes quiser (cron externo,
+ * Lembrete de cobrança: avisa cada inscrito **confirmado** que ainda não
+ * enviou comprovante, uma vez, depois que a aula termina. Idempotente: pode rodar quantas vezes quiser (cron externo,
  * intervalo local, execuções sobrepostas) que cada inscrição é lembrada no
  * máximo uma vez, via `receiptReminderSentAt`.
  *
@@ -56,7 +55,6 @@ export async function sendReceiptReminders(
   const candidates = await prisma.enrollment.findMany({
     where: {
       status: "CONFIRMED",
-      userId: { not: null },
       receipt: { is: null },
       receiptReminderSentAt: null,
       timeSlot: {
