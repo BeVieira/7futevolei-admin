@@ -10,9 +10,13 @@ onde/como está implementado. Para a organização do código em si, veja
   sempre 1h de duração) e opcionalmente um horário de trava (`lockAt`). **É
   no horário que o aluno se inscreve** — ver "Turmas e inscrição". Um
   horário por dia/início.
+- **`Level`** (nível): Iniciante, Intermediário, Avançado A, Avançado B...
+  É uma tabela (nome, ordem do mais fraco pro mais forte e se está ativo),
+  não um texto solto: turma, inscrição e usuário apontam pra ela. Ver
+  "Níveis".
 - **`Court`** (turma/quadra): uma turma de um horário, **exclusiva de um
-  nível** (`Iniciante`/`Intermediário`/`Avançado`) e com uma capacidade
-  (padrão 8, metade por lado, editável). A vaga e a fila são da turma.
+  nível** e com uma capacidade (padrão 8, metade por lado, editável). A
+  vaga e a fila são da turma.
 - **`User`** (conta): criada no primeiro login com Google ou no cadastro por
   celular + senha — nome, papel (`STUDENT` ou `ADMIN`), o **nível** dado pelo
   admin e, conforme o caso, e-mail/foto do Google ou celular. Ver
@@ -22,7 +26,7 @@ onde/como está implementado. Para a organização do código em si, veja
   é uma conta, ver "Convidado"). Mais um lado da
   quadra (`LEFT`/`RIGHT`), um status (`CONFIRMED` numa turma, `WAITLISTED` na
   espera de um nível, ou `AWAITING_LEVEL` sem nível ainda), o nível da turma
-  em que entrou (`classLevel`) e a turma (`courtId`, só confirmado). Um
+  em que entrou (`levelId`) e a turma (`courtId`, só confirmado). Um
   usuário tem no máximo uma inscrição por horário (uma segunda tentativa
   responde `409`).
 
@@ -187,8 +191,21 @@ Verificação/aprovação de comprovante continua sendo feita por uma pessoa
 
 ## Níveis
 
-Todo aluno tem um nível (`Iniciante`, `Intermediário`, `Avançado`) **dado
-pelo admin**, ou ainda não tem ("sem nível"). O nível fica na conta: o
+Os níveis ficam na tabela `Level`, na ordem do mais fraco pro mais forte:
+hoje `Iniciante`, `Intermediário`, `Avançado A` e `Avançado B`. Acrescentar,
+renomear ou reordenar um nível é mexer numa linha dessa tabela, sem mudar
+código: o app lê a lista de `GET /api/levels` (telas e seletores) e nunca
+compara nível pelo nome, só pelo `id`. Um nível aposentado (`active =
+false`) deixa de poder ser dado a aluno ou usado em turma nova, mas as
+turmas e inscrições antigas continuam apontando pra ele (e um nível com
+histórico não pode ser apagado).
+
+**Avançado A e Avançado B** são dois níveis independentes, como os outros: a
+turma é exclusiva de um deles e o aluno de um não entra na turma do outro. A
+migration `levels_table` passou tudo que era "Avançado" (turmas, inscrições
+e alunos) pra "Avançado A"; o admin move pro B quem for.
+
+Todo aluno tem um nível **dado pelo admin**, ou ainda não tem ("sem nível"). O nível fica na conta: o
 admin classifica **uma vez** e vale pras próximas aulas. O aluno vê o
 próprio nível no perfil.
 
@@ -239,9 +256,9 @@ Intermediário; a turma Avançado fica livre pros Avançados.
 só do admin):
 
 - O card público do horário mostra **as turmas, ordenadas por nível**
-  (Iniciante → Avançado), cada uma com o nível em destaque, os nomes de
-  cada lado e quantos esperam vaga naquele nível. Duas turmas do mesmo
-  nível viram "Intermediário 1" e "Intermediário 2". A turma do aluno
+  (do mais fraco pro mais forte), cada uma com o nível em destaque, os nomes de
+  cada lado e quantos esperam vaga naquele nível. Turmas não são numeradas:
+  duas do mesmo nível levam o mesmo nome. A turma do aluno
   logado vem destacada ("Sua turma"). Embaixo, quem aguarda nível. O modal
   "na espera" lista a fila de cada nível, na ordem.
 - Inscrito: "Sua turma: Intermediário"; na espera: "você está na lista de
@@ -274,8 +291,8 @@ Criar os horários de um dia tem duas etapas:
 
 1. **Gerar rascunho** ("Criar turmas", na tela do admin): o admin escolhe
    a data, a trava de lista (opcional) e os horários com a quantidade de
-   turmas e o nível de cada uma (padrão: Iniciante, Intermediário,
-   Avançado). Isso **não grava nada no banco** — vira um rascunho guardado
+   turmas e o nível de cada uma (padrão: uma turma de cada nível, na ordem
+   dos níveis). Isso **não grava nada no banco** — vira um rascunho guardado
    só no navegador do admin. Nenhum aluno vê esses horários.
 2. **No rascunho** (fim da página), cada horário é um card: o admin
    acrescenta/remove turmas (de 1 a 8), muda o nível de cada uma, remove o
