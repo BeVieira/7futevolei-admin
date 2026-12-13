@@ -1,5 +1,10 @@
 import { Button, Modal } from "@components";
-import { CLASS_LEVELS, EnrollmentSummary, enrollmentService } from "@domain";
+import {
+  EnrollmentSummary,
+  enrollmentService,
+  levelService,
+  useGetLevels,
+} from "@domain";
 
 type Props = {
   waitlist: EnrollmentSummary[];
@@ -14,6 +19,20 @@ export function WaitlistModal({
   onClose,
   onJoinWaitlist,
 }: Props) {
+  const { data: levels = [] } = useGetLevels();
+  // Os níveis que têm gente esperando, do mais fraco pro mais forte (um
+  // nível aposentado com fila continua aparecendo, no fim).
+  const waitingLevels = [
+    ...new Map(
+      waitlist.flatMap(e =>
+        e.classLevel ? [[e.classLevel.id, e.classLevel] as const] : [],
+      ),
+    ).values(),
+  ].sort(
+    (a, b) =>
+      levelService.levelRank(levels, a) - levelService.levelRank(levels, b),
+  );
+
   return (
     <Modal title="Lista de espera" onClose={onClose}>
       {loading && <p className="text-sm text-muted">Carregando...</p>}
@@ -23,12 +42,13 @@ export function WaitlistModal({
       {!loading &&
         // Uma fila por nível: a vaga que abre numa turma vai pro primeiro da
         // espera daquele nível (e daquele lado). A ordem é a da fila.
-        CLASS_LEVELS.map(level => {
-          const waiting = waitlist.filter(e => e.classLevel === level);
-          if (waiting.length === 0) return null;
+        waitingLevels.map(level => {
+          const waiting = waitlist.filter(e => e.classLevel?.id === level.id);
           return (
-            <div key={level} className="flex flex-col gap-1 pb-2">
-              <p className="text-sm font-semibold text-accent-ink">{level}</p>
+            <div key={level.id} className="flex flex-col gap-1 pb-2">
+              <p className="text-sm font-semibold text-accent-ink">
+                {level.name}
+              </p>
               <ol className="flex flex-col divide-y divide-rule">
                 {waiting.map((enrollment, position) => (
                   <li

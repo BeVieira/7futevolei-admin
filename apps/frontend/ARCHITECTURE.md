@@ -117,7 +117,7 @@ import { aulaService, TimeSlotInput, useGetTimeSlotsByDate } from "@domain";
 
 // dentro de src/pages/AdminPage/components/AdminCourtCard.tsx
 import { Card } from "@components";
-import { ClassLevel } from "@domain";
+import { Level } from "@domain";
 ```
 
 Motivo: um `../../../` quebra (ou fica errado silenciosamente) toda vez que
@@ -238,7 +238,7 @@ cada domínio, a porta de entrada pra quem está fora de `domain/`:
 
 ```
 src/domain/
-  index.ts            # barrel raiz: export * de auth/aula/enrollment/receipt/install/push/user/student — importe por aqui de fora de domain/
+  index.ts            # barrel raiz: export * de auth/aula/enrollment/level/receipt/install/push/user/student — importe por aqui de fora de domain/
   queryKeys.ts        # enum + builders de queryKey, compartilhado entre domínios, não entra no barrel raiz
 
   aula/                 # horários (a unidade de inscrição), quadras, níveis e o rascunho do dia
@@ -273,6 +273,12 @@ src/domain/
       getMyEnrollments.ts     # useGetMyEnrollments
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
+
+  level/                # níveis de aula (`Level = { id, name }`), vindos de GET /levels
+    types.ts               # `Level`
+    service.ts             # + puras: `isSameLevel` (compara por id), `levelRank` (ordem na lista), `findLevelById`
+    useCases/
+      getLevels.ts           # useGetLevels — a única fonte da lista de níveis (seletores, filtros, ordem); nunca uma lista fixa no código
 
   student/              # alunos do admin: as contas, com o nível de cada uma
     service.ts             # + puras: filtros/contagem por nível, busca por nome sem acento
@@ -403,13 +409,13 @@ naquele arquivo:
 import * as api from "./api";
 import type * as aulaTypes from "./types";
 api.getTimeSlotById(id);
-const level: aulaTypes.ClassLevel = "Iniciante";
+const slot: aulaTypes.TimeSlotSummary = slots[0];
 
 // ✅ faça isso
 import { aulaApi } from "./api";
-import { ClassLevel } from "./types";
+import { TimeSlotSummary } from "./types";
 aulaApi.getTimeSlotById(id);
-const level: ClassLevel = "Iniciante";
+const slot: TimeSlotSummary = slots[0];
 ```
 
 Motivo: um import nomeado é rastreável — `grep`/"find usages" no nome
@@ -582,7 +588,11 @@ mesmo caminho de qualquer dado de domínio, no padrão do convite de push
   `clearClassDraft`), com `try/catch` — `localStorage` pode lançar.
 - **Edições como funções puras no `service.ts`**
   (`addEnrolleeToDraftTimeSlot`, `removeCourtFromDraft`,
-  `previewDraftTimeSlot`...): recebem o rascunho e devolvem um novo. A tela
+  `previewDraftTimeSlot`...): recebem o rascunho e devolvem um novo. As que
+  acrescentam turma (`addCourtToDraftTimeSlot`, `addTimeSlotToDraft`)
+  recebem também a lista de níveis (`useGetLevels`), pra escolher o nível da
+  turma nova. O rascunho guarda o nível como `{ id, name }`; um rascunho de
+  antes dos níveis virarem tabela (nível em texto) é descartado na leitura. A tela
   chama direto (são leitura/transformação) e entrega o resultado a **uma**
   mutation só, `useSaveClassDraft` — em vez de um hook por tipo de edição.
 - **Leitura via `useGetClassDraft`** (`staleTime: Infinity`, key

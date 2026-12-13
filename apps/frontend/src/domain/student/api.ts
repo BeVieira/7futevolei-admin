@@ -1,5 +1,5 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
-import { ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { Side } from "@domain/enrollment/types";
 import { Student } from "./types";
 
@@ -12,19 +12,19 @@ function listStudents(search = ""): Promise<Student[]> {
 
 function setStudentLevel(
   student: Pick<Student, "id">,
-  level: ClassLevel | null,
-): Promise<{ id: number; level: ClassLevel | null }> {
+  levelId: number | null,
+): Promise<{ id: number; level: Level | null }> {
   return apiFetch(`${BASE_URL}/users/${student.id}/level`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ level }),
+    body: JSON.stringify({ levelId }),
   }).then(res => handleResponse(res));
 }
 
 function createGuest(guest: {
   name: string;
   side: Side;
-  level: ClassLevel | null;
+  levelId: number | null;
 }): Promise<Student> {
   return apiFetch(`${BASE_URL}/guest`, {
     method: "POST",

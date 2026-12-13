@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { CourtLevelSelect } from "@components";
-import { ClassLevel } from "@domain";
+import { Level } from "@domain";
 import { addOneHour } from "@utils";
 
 type Props = {
   index: number;
   startTime: string;
   // Nível de cada turma.
-  levels: ClassLevel[];
+  levels: Level[];
   onStartTimeChange: (value: string) => void;
   onCourtsChange: (count: number) => void;
-  onLevelChange: (courtIndex: number, level: ClassLevel) => void;
+  onLevelChange: (courtIndex: number, level: Level) => void;
   onRemove: () => void;
   canRemove: boolean;
 };

@@ -7,6 +7,7 @@ export enum DomainQueryKey {
   GoogleSignIn = "googleSignIn",
   PushStatus = "pushStatus",
   Students = "students",
+  Levels = "levels",
   Users = "users",
   PushInvite = "pushInvite",
   PushSync = "pushSync",
@@ -55,6 +56,10 @@ export const queryKeys = {
   // Busca de contas da tela de senhas do admin.
   users: {
     search: (search: string) => [DomainQueryKey.Users, search] as const,
+  },
+  // Níveis de aula (`GET /levels`): mudam raramente.
+  levels: {
+    all: [DomainQueryKey.Levels] as const,
   },
   students: {
     // Lista inteira (tela "Alunos") e busca (inscrever alguém) com o mesmo

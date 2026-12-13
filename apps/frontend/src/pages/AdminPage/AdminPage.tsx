@@ -8,10 +8,11 @@ import {
   DatePickerButton,
 } from "@components";
 import {
-  ClassLevel,
+  Level,
   TimeSlotInput,
   aulaService,
   useGetClassDraft,
+  useGetLevels,
   useGetNextAvailableDate,
   useGetTimeSlotsByDate,
   useSaveClassDraft,
@@ -31,9 +32,19 @@ import { NotifyClassesOpenedButton } from "./components/NotifyClassesOpenedButto
 export function AdminPage() {
   const { data: nextAvailableDate } = useGetNextAvailableDate();
   const [manualDate, setManualDate] = useState<string | null>(null);
-  const [blocks, setBlocks] = useState<TimeSlotInput[]>(() => [
-    aulaService.buildDefaultTimeSlot(),
-  ]);
+  const { data: levels = [] } = useGetLevels();
+  // Os blocos do formulário só passam a existir quando o admin mexe neles:
+  // até lá, valem os padrões (um horário com uma turma de cada nível), que
+  // dependem da lista de níveis da API.
+  const [editedBlocks, setEditedBlocks] = useState<TimeSlotInput[] | null>(
+    null,
+  );
+  const blocks = editedBlocks ?? [aulaService.buildDefaultTimeSlot(levels)];
+  function setBlocks(update: (current: TimeSlotInput[]) => TimeSlotInput[]) {
+    setEditedBlocks(current =>
+      update(current ?? [aulaService.buildDefaultTimeSlot(levels)]),
+    );
+  }
   const [formCollapsed, setFormCollapsed] = useState(true);
   const [lockAt, setLockAt] = useState("20:00");
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -60,12 +71,14 @@ export function AdminPage() {
     setBlocks(prev =>
       prev.map((block, i) => {
         if (i !== index) return block;
-        const levels = [...block.levels];
-        while (levels.length < safeCount) {
-          levels.push(aulaService.nextCourtLevel(levels.length));
+        const blockLevels = [...block.levels];
+        while (blockLevels.length < safeCount) {
+          const next = aulaService.nextCourtLevel(levels, blockLevels.length);
+          if (!next) break;
+          blockLevels.push(next);
         }
-        levels.length = safeCount;
-        return { ...block, levels };
+        blockLevels.length = Math.min(blockLevels.length, safeCount);
+        return { ...block, levels: blockLevels };
       }),
     );
   }
@@ -73,14 +86,14 @@ export function AdminPage() {
   function updateBlockLevel(
     blockIndex: number,
     courtIndex: number,
-    level: ClassLevel,
+    level: Level,
   ) {
     setBlocks(prev =>
       prev.map((block, i) => {
         if (i !== blockIndex) return block;
-        const levels = [...block.levels];
-        levels[courtIndex] = level;
-        return { ...block, levels };
+        const blockLevels = [...block.levels];
+        blockLevels[courtIndex] = level;
+        return { ...block, levels: blockLevels };
       }),
     );
   }
@@ -93,6 +106,7 @@ export function AdminPage() {
       return [
         ...prev,
         aulaService.buildDefaultTimeSlot(
+          levels,
           last ? addOneHour(last.startTime) : undefined,
         ),
       ];
@@ -231,7 +245,13 @@ export function AdminPage() {
               </Button>
             </div>
 
-            <Button type="submit" disabled={saveDraftMutation.isPending}>
+            <Button
+              type="submit"
+              disabled={
+                saveDraftMutation.isPending ||
+                blocks.some(block => block.levels.length === 0)
+              }
+            >
               Gerar rascunho
             </Button>
           </form>

@@ -1,3 +1,4 @@
+import { Level } from "@domain/level/types";
 import {
   AdminEnrollee,
   AdminEnrollmentSummary,
@@ -5,14 +6,10 @@ import {
   Side,
 } from "@domain/enrollment/types";
 
-export const CLASS_LEVELS = ["Iniciante", "Intermediário", "Avançado"] as const;
-
-export type ClassLevel = (typeof CLASS_LEVELS)[number];
-
 // Uma turma (quadra) do horário, exclusiva de um nível.
 export type Court = {
   id: number;
-  classLevel: ClassLevel;
+  classLevel: Level;
   capacity: number;
 };
 
@@ -35,7 +32,7 @@ type TimeSlotBase = {
 // esperam vaga naquele nível.
 export type CourtLineup = {
   courtId: number;
-  classLevel: ClassLevel;
+  classLevel: Level;
   capacity: number;
   left: string[];
   right: string[];
@@ -66,7 +63,7 @@ export type AdminTimeSlotDetail = TimeSlotDetail<AdminEnrollmentSummary>;
 // Um bloco do formulário "Criar turmas": o horário e o nível de cada turma.
 export type TimeSlotInput = {
   startTime: string;
-  levels: ClassLevel[];
+  levels: Level[];
 };
 
 // Um disparo do aviso "turmas abertas" (push pra todos os aparelhos).
@@ -86,14 +83,14 @@ export type ClassDraftEnrollee = {
   name: string;
   photoUrl: string | null;
   side: Side;
-  level: ClassLevel | null;
+  level: Level | null;
 };
 
 // Uma turma do rascunho. `id` só identifica a turma dentro do rascunho
 // (chave do React, alvo de remover/mudar o nível).
 export type ClassDraftCourt = {
   id: string;
-  classLevel: ClassLevel;
+  classLevel: Level;
 };
 
 // Um horário do rascunho: as turmas e os inscritos (no horário — o sistema
@@ -122,7 +119,7 @@ export type CreateTimeSlotsForDayInput = {
   lockAt?: string;
   timeSlots: {
     startTime: string;
-    courts: { classLevel: ClassLevel }[];
+    courts: { levelId: number }[];
     enrollees: AdminEnrollee[];
   }[];
 };
@@ -135,6 +132,6 @@ export type TimeSlotChanges = Partial<{
 
 // Nível (só com a turma vazia de confirmados) e/ou capacidade.
 export type CourtChanges = Partial<{
-  classLevel: ClassLevel;
+  levelId: number;
   capacity: number;
 }>;

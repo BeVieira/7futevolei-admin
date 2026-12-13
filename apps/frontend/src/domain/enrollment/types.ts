@@ -1,4 +1,4 @@
-import { ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { ReceiptSummary } from "@domain/receipt/types";
 
 export type Side = "LEFT" | "RIGHT";
@@ -12,7 +12,7 @@ export type EnrollmentSummary = {
   id: number;
   studentName: string;
   side: Side;
-  classLevel: ClassLevel | null;
+  classLevel: Level | null;
   createdAt: string;
 };
 
@@ -20,7 +20,7 @@ export type EnrollmentSummary = {
 // `courtId`, a turma em que está confirmada.
 export type AdminEnrollmentSummary = EnrollmentSummary & {
   userId: number;
-  level: ClassLevel | null;
+  level: Level | null;
   // Convidado não paga pelo app: fica fora da cobrança.
   isGuest: boolean;
   courtId: number | null;
@@ -37,7 +37,7 @@ export type MyEnrollmentSummary = {
     side: Side;
     status: EnrollmentStatus;
     // Nível da turma da inscrição; null enquanto aguarda nível.
-    classLevel: ClassLevel | null;
+    classLevel: Level | null;
     createdAt: string;
   };
   timeSlot: {
@@ -47,6 +47,6 @@ export type MyEnrollmentSummary = {
     endTime: string;
   };
   // Turma em que está confirmado; null na espera ou aguardando nível.
-  court: { id: number; classLevel: ClassLevel } | null;
+  court: { id: number; classLevel: Level } | null;
   receipt: ReceiptSummary | null;
 };

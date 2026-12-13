@@ -231,7 +231,7 @@ function Perfil({ me }: { me: Me }) {
         <h2 className="text-base font-semibold text-ink">Seu nível</h2>
         {me.level ? (
           <p className="text-sm text-muted">
-            <span className="font-medium text-ink">{me.level}</span> — dado pelo
+            <span className="font-medium text-ink">{me.level.name}</span> — dado pelo
             professor. É por ele que você entra nas turmas do seu nível.
           </p>
         ) : (

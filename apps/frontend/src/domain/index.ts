@@ -1,6 +1,7 @@
 export * from "./auth";
 export * from "./aula";
 export * from "./enrollment";
+export * from "./level";
 export * from "./receipt";
 export * from "./install";
 export * from "./push";

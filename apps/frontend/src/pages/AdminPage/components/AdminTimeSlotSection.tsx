@@ -8,14 +8,14 @@ import {
 } from "@components";
 import {
   AdminEnrollmentSummary,
-  CLASS_LEVELS,
-  ClassLevel,
+  Level,
   TimeSlotSummary,
   aulaService,
   useAddCourt,
   useAdminEnrollStudent,
   useDeleteCourt,
   useDeleteTimeSlot,
+  useGetLevels,
   useGetTimeSlotAdminDetailById,
   useRemoveEnrollment,
   useSetStudentLevel,
@@ -52,7 +52,10 @@ export function AdminTimeSlotSection({ timeSlot, collapsed, onToggle }: Props) {
 function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [addingStudent, setAddingStudent] = useState(false);
-  const [newCourtLevel, setNewCourtLevel] = useState<ClassLevel>("Iniciante");
+  // Nível da turma nova: o que o admin escolheu, ou o mais fraco.
+  const { data: levels = [] } = useGetLevels();
+  const [chosenCourtLevel, setNewCourtLevel] = useState<Level | null>(null);
+  const newCourtLevel = chosenCourtLevel ?? levels[0] ?? null;
 
   const { data: detail, isLoading } = useGetTimeSlotAdminDetailById(timeSlotId);
 
@@ -94,7 +97,7 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
   const canAddCourt = detail.courts.length < aulaService.MAX_COURTS;
   const canRemoveCourt = detail.courts.length > 1;
 
-  function classify(enrollment: AdminEnrollmentSummary, level: ClassLevel) {
+  function classify(enrollment: AdminEnrollmentSummary, level: Level) {
     setLevelMutation.mutate({ student: { id: enrollment.userId }, level });
   }
 
@@ -201,17 +204,17 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
                   <div
                     role="group"
                     aria-label={`Nível de ${enrollment.studentName}`}
-                    className="grid grid-cols-3 gap-1"
+                    className="grid grid-cols-2 gap-1"
                   >
-                    {CLASS_LEVELS.map(level => (
+                    {levels.map(level => (
                       <button
-                        key={level}
+                        key={level.id}
                         type="button"
                         disabled={busy}
                         onClick={() => classify(enrollment, level)}
                         className="min-h-[36px] rounded border border-control bg-card px-2 text-xs font-medium text-ink hover:border-accent disabled:opacity-50"
                       >
-                        {level}
+                        {level.name}
                       </button>
                     ))}
                   </div>
@@ -229,7 +232,7 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
             detail={detail}
             court={court}
             showLevelWaitlist={
-              courts.find(c => c.classLevel === court.classLevel)?.id ===
+              courts.find(c => c.classLevel.id === court.classLevel.id)?.id ===
               court.id
             }
             canRemove={canRemoveCourt}
@@ -241,7 +244,7 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
       </div>
 
       {/* Último: acrescentar uma turma ao horário. */}
-      {canAddCourt && (
+      {canAddCourt && newCourtLevel && (
         <div className="flex items-center gap-2 sm:max-w-md">
           <CourtLevelSelect
             id={`new-court-${timeSlotId}`}
@@ -255,7 +258,7 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
             // O `Button` é `w-full` no celular; aqui ele divide a linha com o
             // seletor de nível, então fica do tamanho do texto.
             className="!w-auto flex-none whitespace-nowrap"
-            onClick={() => addCourtMutation.mutate(newCourtLevel)}
+            onClick={() => addCourtMutation.mutate(newCourtLevel.id)}
             disabled={busy}
           >
             + Turma

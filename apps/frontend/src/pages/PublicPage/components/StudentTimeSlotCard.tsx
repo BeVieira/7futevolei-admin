@@ -232,12 +232,12 @@ export function StudentTimeSlotCard({
             >
               <p className="font-medium">
                 {enrolled.status === "WAITLISTED"
-                  ? `${enrolled.name}, você está na lista de espera${enrolled.classLevel ? ` da turma ${enrolled.classLevel}` : ""}`
+                  ? `${enrolled.name}, você está na lista de espera${enrolled.classLevel ? ` da turma ${enrolled.classLevel.name}` : ""}`
                   : `${enrolled.name}, você está inscrito`}
               </p>
               <p className="text-xs">
                 {enrolled.status === "CONFIRMED"
-                  ? `Sua turma: ${(enrolled.court && turmaLabels.get(enrolled.court.id)) ?? enrolled.classLevel}`
+                  ? `Sua turma: ${(enrolled.court && turmaLabels.get(enrolled.court.id)) ?? enrolled.classLevel?.name}`
                   : enrolled.status === "AWAITING_LEVEL"
                     ? "Aguardando o professor definir seu nível — aí você entra na turma do seu nível (ou na espera dela)."
                     : "Se abrir vaga na sua turma, você entra automaticamente."}
@@ -261,7 +261,7 @@ export function StudentTimeSlotCard({
           </div>
         ) : levelBlocked ? (
           <p className="rounded-md bg-raised px-3 py-2 text-sm text-muted">
-            Este horário não tem turma do seu nível ({me?.level}).
+            Este horário não tem turma do seu nível ({me?.level?.name}).
           </p>
         ) : showForm && me && mySide ? (
           <form onSubmit={handleSubmitForm} className="flex flex-col gap-3">
@@ -322,7 +322,7 @@ export function StudentTimeSlotCard({
             {mySide && (
               <p className="text-xs text-muted">
                 {me?.level
-                  ? `Você entra na turma ${me.level}, no lado ${enrollmentService.sideLabel(mySide).toLowerCase()} — dá pra trocar o lado no perfil.`
+                  ? `Você entra na turma ${me.level.name}, no lado ${enrollmentService.sideLabel(mySide).toLowerCase()} — dá pra trocar o lado no perfil.`
                   : `Você ainda não tem nível: a inscrição fica aguardando o professor definir. Lado ${enrollmentService.sideLabel(mySide).toLowerCase()} (dá pra trocar no perfil).`}
               </p>
             )}

@@ -37,7 +37,9 @@ export function MyEnrollmentCard({ entry }: Props) {
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-semibold text-ink">
-            {court?.classLevel ?? enrollment.classLevel ?? "Aguardando nível"}
+            {court?.classLevel.name ??
+              enrollment.classLevel?.name ??
+              "Aguardando nível"}
           </span>
           <span
             className={`flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${

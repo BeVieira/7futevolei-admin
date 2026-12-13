@@ -5,6 +5,7 @@ import { Button } from "@components";
 import {
   ClassDraft,
   aulaService,
+  useGetLevels,
   usePublishClassDraft,
   useSaveClassDraft,
 } from "@domain";
@@ -22,6 +23,7 @@ type Props = {
 export function ClassDraftSection({ draft, onPublished }: Props) {
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [addingTimeSlot, setAddingTimeSlot] = useState(false);
+  const { data: levels = [] } = useGetLevels();
   const saveDraftMutation = useSaveClassDraft();
   const publishMutation = usePublishClassDraft();
 
@@ -35,7 +37,7 @@ export function ClassDraftSection({ draft, onPublished }: Props) {
   }
 
   function addTimeSlot(startTime: string) {
-    save(aulaService.addTimeSlotToDraft(draft, startTime));
+    save(aulaService.addTimeSlotToDraft(draft, startTime, levels));
     setAddingTimeSlot(false);
   }
 
@@ -95,7 +97,13 @@ export function ClassDraftSection({ draft, onPublished }: Props) {
                 )
               }
               onAddCourt={() =>
-                save(aulaService.addCourtToDraftTimeSlot(draft, slot.startTime))
+                save(
+                  aulaService.addCourtToDraftTimeSlot(
+                    draft,
+                    slot.startTime,
+                    levels,
+                  ),
+                )
               }
               onSetCourtLevel={(courtId, level) =>
                 save(aulaService.setDraftCourtLevel(draft, courtId, level))

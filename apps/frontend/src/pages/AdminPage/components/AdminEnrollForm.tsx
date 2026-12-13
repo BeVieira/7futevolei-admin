@@ -2,14 +2,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { Avatar, Button } from "@components";
 import {
   AdminEnrollee,
-  CLASS_LEVELS,
-  ClassLevel,
   Side,
   Student,
-  aulaService,
   enrollmentService,
   userService,
   useCreateGuest,
+  useGetLevels,
   useSearchStudents,
 } from "@domain";
 
@@ -51,7 +49,8 @@ export function AdminEnrollForm({
   const [creatingGuest, setCreatingGuest] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestSide, setGuestSide] = useState<Side | "">("");
-  const [guestLevel, setGuestLevel] = useState<ClassLevel | "">("");
+  const [guestLevelId, setGuestLevelId] = useState<number | null>(null);
+  const { data: levels = [] } = useGetLevels();
   const createGuestMutation = useCreateGuest();
 
   const {
@@ -91,7 +90,7 @@ export function AdminEnrollForm({
         {
           name: guestName.trim(),
           side: guestSide,
-          level: guestLevel || null,
+          levelId: guestLevelId,
         },
         {
           onSuccess: guest => {
@@ -190,17 +189,17 @@ export function AdminEnrollForm({
             </label>
             <select
               id="guest-level"
-              value={guestLevel}
+              value={guestLevelId ?? ""}
               onChange={e => {
                 const value = e.target.value;
-                setGuestLevel(aulaService.isClassLevel(value) ? value : "");
+                setGuestLevelId(value === "" ? null : Number(value));
               }}
               className="field text-base"
             >
               <option value="">Sem nível</option>
-              {CLASS_LEVELS.map(level => (
-                <option key={level} value={level}>
-                  {level}
+              {levels.map(level => (
+                <option key={level.id} value={level.id}>
+                  {level.name}
                 </option>
               ))}
             </select>

@@ -1,15 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { studentService } from "@domain/student/service";
 import { Student } from "@domain/student/types";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-type Vars = { student: Pick<Student, "id">; level: ClassLevel | null };
+// `level` é o nível inteiro (não só o id): a atualização otimista da lista
+// precisa do nome pra mostrar.
+type Vars = { student: Pick<Student, "id">; level: Level | null };
 
 async function setStudentLevel({ student, level }: Vars) {
   try {
-    return await studentService.setStudentLevel(student, level);
+    return await studentService.setStudentLevel(student, level?.id ?? null);
   } catch (err) {
     throw toActionError(err, "Erro ao salvar o nível");
   }
@@ -28,9 +30,7 @@ export function useSetStudentLevel() {
         queryKeys.students.all,
       );
       queryClient.setQueryData<Student[]>(queryKeys.students.all, current =>
-        current?.map(s =>
-          s.id === student.id ? { ...s, level } : s,
-        ),
+        current?.map(s => (s.id === student.id ? { ...s, level } : s)),
       );
       return { previous };
     },

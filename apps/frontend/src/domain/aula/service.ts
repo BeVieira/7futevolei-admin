@@ -1,12 +1,12 @@
+import { Level } from "@domain/level/types";
+import { levelService } from "@domain/level/service";
 import { aulaApi } from "./api";
 import {
-  CLASS_LEVELS,
   ClassDraft,
   ClassDraftCourt,
   ClassDraftEnrollee,
   ClassDraftEnrolleePreview,
   ClassDraftTimeSlot,
-  ClassLevel,
   Court,
   CourtChanges,
   CourtLineup,
@@ -15,10 +15,6 @@ import {
   TimeSlotInput,
   TimeSlotSummary,
 } from "./types";
-
-// Níveis das turmas que o formulário "Criar turmas" já traz em cada horário
-// (uma de cada); turma a mais nasce Iniciante e o admin troca.
-const DEFAULT_LEVELS: ClassLevel[] = ["Iniciante", "Intermediário", "Avançado"];
 
 // Mesma capacidade fixa com que o backend cria cada turma (editável depois
 // de postada) — o rascunho usa pra prever turma × lista de espera.
@@ -61,8 +57,8 @@ function deleteTimeSlot(id: number) {
   return aulaApi.deleteTimeSlot(id);
 }
 
-function addCourtToTimeSlot(timeSlotId: number, classLevel: ClassLevel) {
-  return aulaApi.addCourtToTimeSlot(timeSlotId, classLevel);
+function addCourtToTimeSlot(timeSlotId: number, levelId: number) {
+  return aulaApi.addCourtToTimeSlot(timeSlotId, levelId);
 }
 
 function updateCourt(courtId: number, changes: CourtChanges) {
@@ -83,64 +79,44 @@ function notifyClassesOpened(date: string, force: boolean) {
 
 // --- Níveis e turmas ---
 
-function isClassLevel(value: unknown): value is ClassLevel {
-  return CLASS_LEVELS.includes(value as ClassLevel);
-}
-
-function classLevelRank(level: ClassLevel): number {
-  return CLASS_LEVELS.indexOf(level);
-}
-
 // O horário tem turma do nível do aluno? Sem nível passa (a inscrição fica
 // aguardando nível). É o que o backend confere na inscrição.
 function hasCourtForLevel(
-  studentLevel: ClassLevel | null,
-  courts: { classLevel: ClassLevel }[],
+  studentLevel: Level | null,
+  courts: { classLevel: Level }[],
 ): boolean {
   return (
     studentLevel === null ||
-    courts.some(court => court.classLevel === studentLevel)
+    courts.some(court =>
+      levelService.isSameLevel(court.classLevel, studentLevel),
+    )
   );
 }
 
-// Nome de cada turma do horário, por id: o nível, e um número só quando há
-// mais de uma turma do mesmo nível ("Intermediário 1", "Intermediário 2",
-// pela ordem das turmas). Pro aluno a turma é o nível — "quadra" é do admin.
+// Nome de cada turma do horário, por id: o nível. Pro aluno a turma é o
+// nível — "quadra" é do admin. Duas turmas do mesmo nível levam o mesmo nome.
 function turmaLabelsOf(
-  courts: { id: number; classLevel: ClassLevel }[],
+  courts: { id: number; classLevel: Level }[],
 ): Map<number, string> {
-  const sorted = [...courts].sort((a, b) => a.id - b.id);
-  const totals = new Map<ClassLevel, number>();
-  for (const court of sorted) {
-    totals.set(court.classLevel, (totals.get(court.classLevel) ?? 0) + 1);
-  }
-  const seen = new Map<ClassLevel, number>();
-  return new Map(
-    sorted.map(court => {
-      const index = (seen.get(court.classLevel) ?? 0) + 1;
-      seen.set(court.classLevel, index);
-      return [
-        court.id,
-        (totals.get(court.classLevel) ?? 0) > 1
-          ? `${court.classLevel} ${index}`
-          : court.classLevel,
-      ];
-    }),
-  );
+  return new Map(courts.map(court => [court.id, court.classLevel.name]));
 }
 
-// "Iniciante · Intermediário · Avançado" — as turmas do horário, na ordem.
-function describeTurmas(courts: { id: number; classLevel: ClassLevel }[]) {
+// "Iniciante · Intermediário · Avançado A" — as turmas do horário, na ordem.
+function describeTurmas(courts: { id: number; classLevel: Level }[]) {
   return [...turmaLabelsOf(courts).values()].join(" · ");
 }
 
-// Turmas por nível (Iniciante → Avançado; empate pela ordem das turmas) —
-// a tela pública mostra assim pra cada um achar a sua turma.
-function sortLineupsByLevel(lineups: CourtLineup[]): CourtLineup[] {
+// Turmas por nível (do mais fraco pro mais forte, na ordem de `levels`;
+// empate pela ordem das turmas) — a tela pública mostra assim pra cada um
+// achar a sua turma.
+function sortLineupsByLevel(
+  lineups: CourtLineup[],
+  levels: Level[],
+): CourtLineup[] {
   return [...lineups].sort(
     (a, b) =>
-      classLevelRank(a.classLevel) - classLevelRank(b.classLevel) ||
-      a.courtId - b.courtId,
+      levelService.levelRank(levels, a.classLevel) -
+        levelService.levelRank(levels, b.classLevel) || a.courtId - b.courtId,
   );
 }
 
@@ -148,7 +124,7 @@ function sortLineupsByLevel(lineups: CourtLineup[]): CourtLineup[] {
 
 type PlacementCourt = {
   id: number | string;
-  classLevel: ClassLevel;
+  classLevel: Level;
   capacity: number;
 };
 
@@ -164,11 +140,13 @@ type Placement<C> =
 // confirmados já estão nela, no lado em questão.
 function placeInTurma<C extends PlacementCourt>(
   courts: C[],
-  level: ClassLevel | null,
+  level: Level | null,
   taken: (court: C) => number,
 ): Placement<C> {
   if (level === null) return { status: "AWAITING_LEVEL" };
-  const turmas = courts.filter(c => c.classLevel === level);
+  const turmas = courts.filter(c =>
+    levelService.isSameLevel(c.classLevel, level),
+  );
   if (turmas.length === 0) return { status: "NO_TURMA" };
   const court = turmas.find(c => taken(c) < Math.floor(c.capacity / 2));
   return court ? { status: "CONFIRMED", court } : { status: "WAITLISTED" };
@@ -180,7 +158,7 @@ function placeInTurma<C extends PlacementCourt>(
 function isSideFullForLevel(
   slot: TimeSlotSummary,
   side: "LEFT" | "RIGHT",
-  level: ClassLevel | null,
+  level: Level | null,
 ): boolean {
   const placement = placeInTurma(
     slot.lineups.map(lineup => ({ ...lineup, id: lineup.courtId })),
@@ -201,18 +179,26 @@ function isTimeSlotFull(slot: TimeSlotSummary): boolean {
 
 // --- Formulário "Criar turmas" ---
 
-function buildDefaultTimeSlot(startTime = "06:00"): TimeSlotInput {
-  return { startTime, levels: [...DEFAULT_LEVELS] };
+// Um horário com uma turma de cada nível, na ordem de `levels`.
+function buildDefaultTimeSlot(
+  levels: Level[],
+  startTime = "06:00",
+): TimeSlotInput {
+  return { startTime, levels: [...levels] };
 }
 
 function clampCourtsCount(count: number): number {
   return Math.min(MAX_COURTS, Math.max(MIN_COURTS, count));
 }
 
-// Nível da próxima turma acrescentada (segue a ordem padrão, depois
-// Iniciante).
-function nextCourtLevel(currentCourtsCount: number): ClassLevel {
-  return DEFAULT_LEVELS[currentCourtsCount] ?? "Iniciante";
+// Nível da próxima turma acrescentada: segue a ordem dos níveis, e passado
+// o último volta pro primeiro (o mais fraco). `null` se a lista de níveis
+// ainda não carregou.
+function nextCourtLevel(
+  levels: Level[],
+  currentCourtsCount: number,
+): Level | null {
+  return levels[currentCourtsCount] ?? levels[0] ?? null;
 }
 
 // --- Rascunho do dia (só neste navegador) ---
@@ -221,7 +207,7 @@ function newDraftCourtId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-function newDraftCourt(classLevel: ClassLevel): ClassDraftCourt {
+function newDraftCourt(classLevel: Level): ClassDraftCourt {
   return { id: newDraftCourtId(), classLevel };
 }
 
@@ -250,99 +236,61 @@ function buildClassDraft(
   return { date, lockAt, timeSlots: sortTimeSlots(timeSlots) };
 }
 
-type LegacyDraftCourt = {
-  id: string;
-  classLevel: ClassLevel;
-  enrollees: unknown[];
-};
-
-// Rascunho de antes da inscrição por horário: os inscritos ficavam em cada
-// turma. Junta todos no horário, na ordem das turmas, sem repetir conta.
-function migrateLegacyDraftTimeSlot(slot: {
-  startTime: string;
-  courts: LegacyDraftCourt[];
-}): ClassDraftTimeSlot {
-  const enrollees: ClassDraftEnrollee[] = [];
-  const seenUsers = new Set<number>();
-  for (const court of slot.courts) {
-    for (const raw of court.enrollees) {
-      const enrollee = raw as Record<string, unknown>;
-      if (typeof enrollee.userId === "number") {
-        if (seenUsers.has(enrollee.userId)) continue;
-        seenUsers.add(enrollee.userId);
-        enrollees.push({
-          ...(enrollee as Omit<ClassDraftEnrollee, "level">),
-          level: null,
-        });
-      }
-    }
-  }
-  return {
-    startTime: slot.startTime,
-    courts: slot.courts.map(court => ({
-      id: court.id,
-      classLevel: court.classLevel,
-    })),
-    enrollees,
-  };
+// Rascunho gravado antes dos níveis virarem tabela guardava o nível da turma
+// como texto ("Iniciante"). Sem o `id` não dá pra postar, então um rascunho
+// assim (ou qualquer um fora do formato) é descartado — vale um dia de
+// trabalho do admin, que monta de novo.
+function isLevel(value: unknown): value is Level {
+  const level = value as Level | null;
+  return (
+    typeof level === "object" &&
+    level !== null &&
+    typeof level.id === "number" &&
+    typeof level.name === "string"
+  );
 }
 
-// Turma de rascunho antigo sem nível ("a definir") vira Iniciante — hoje
-// toda turma tem nível.
-function withCourtLevels(slot: ClassDraftTimeSlot): ClassDraftTimeSlot {
-  return {
-    ...slot,
-    courts: slot.courts.map(court =>
-      isClassLevel(court.classLevel)
-        ? court
-        : { ...court, classLevel: "Iniciante" },
-    ),
-  };
+function isDraftEnrollee(value: unknown): value is ClassDraftEnrollee {
+  const enrollee = value as ClassDraftEnrollee | null;
+  return (
+    typeof enrollee === "object" &&
+    enrollee !== null &&
+    typeof enrollee.userId === "number" &&
+    (enrollee.level === null || isLevel(enrollee.level))
+  );
+}
+
+function isDraftTimeSlot(value: unknown): value is ClassDraftTimeSlot {
+  const slot = value as ClassDraftTimeSlot | null;
+  return (
+    typeof slot === "object" &&
+    slot !== null &&
+    typeof slot.startTime === "string" &&
+    Array.isArray(slot.courts) &&
+    slot.courts.every(
+      court => typeof court?.id === "string" && isLevel(court.classLevel),
+    ) &&
+    Array.isArray(slot.enrollees) &&
+    slot.enrollees.every(isDraftEnrollee)
+  );
 }
 
 // `localStorage` pode lançar (modo privado/bloqueado) ou ter um rascunho
-// inválido: nos dois casos é como se não houvesse rascunho. Um rascunho do
-// formato antigo (inscritos por quadra) é convertido.
+// inválido ou de um formato antigo: nos dois casos é como se não houvesse
+// rascunho.
 function readClassDraft(): ClassDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const draft = JSON.parse(raw) as ClassDraft;
-    if (typeof draft?.date !== "string" || !Array.isArray(draft.timeSlots)) {
+    if (
+      typeof draft?.date !== "string" ||
+      !Array.isArray(draft.timeSlots) ||
+      !draft.timeSlots.every(isDraftTimeSlot)
+    ) {
       return null;
     }
-    const timeSlots: ClassDraftTimeSlot[] = [];
-    for (const slot of draft.timeSlots) {
-      if (typeof slot?.startTime !== "string" || !Array.isArray(slot.courts)) {
-        return null;
-      }
-      if (Array.isArray(slot.enrollees)) {
-        // Inscrição só pelo nome (convidado, de antes do fim do convidado)
-        // não existe mais: sai do rascunho.
-        timeSlots.push(
-          withCourtLevels({
-            ...slot,
-            enrollees: slot.enrollees.filter(e => "userId" in e),
-          }),
-        );
-      } else if (
-        slot.courts.every(court =>
-          Array.isArray((court as unknown as LegacyDraftCourt).enrollees),
-        )
-      ) {
-        timeSlots.push(
-          migrateLegacyDraftTimeSlot(
-            slot as unknown as {
-              startTime: string;
-              courts: LegacyDraftCourt[];
-            },
-          ),
-        );
-      } else {
-        return null;
-      }
-    }
-    return { ...draft, timeSlots };
+    return draft;
   } catch {
     return null;
   }
@@ -412,27 +360,25 @@ function canRemoveCourtFromDraftTimeSlot(slot: ClassDraftTimeSlot): boolean {
   return slot.courts.length > MIN_COURTS;
 }
 
+// A turma nova segue a ordem dos níveis (`nextCourtLevel`); sem a lista de
+// níveis carregada, não acrescenta nada.
 function addCourtToDraftTimeSlot(
   draft: ClassDraft,
   startTime: string,
+  levels: Level[],
 ): ClassDraft {
-  return updateDraftTimeSlot(draft, startTime, slot =>
-    canAddCourtToDraftTimeSlot(slot)
-      ? {
-          ...slot,
-          courts: [
-            ...slot.courts,
-            newDraftCourt(nextCourtLevel(slot.courts.length)),
-          ],
-        }
-      : slot,
-  );
+  return updateDraftTimeSlot(draft, startTime, slot => {
+    const level = nextCourtLevel(levels, slot.courts.length);
+    return canAddCourtToDraftTimeSlot(slot) && level
+      ? { ...slot, courts: [...slot.courts, newDraftCourt(level)] }
+      : slot;
+  });
 }
 
 function setDraftCourtLevel(
   draft: ClassDraft,
   courtId: string,
-  classLevel: ClassLevel,
+  classLevel: Level,
 ): ClassDraft {
   return {
     ...draft,
@@ -456,15 +402,23 @@ function removeCourtFromDraft(draft: ClassDraft, courtId: string): ClassDraft {
   };
 }
 
-// Horário novo no rascunho, com uma turma (Iniciante — o admin troca). Se o
-// horário já existe, devolve o rascunho como estava.
-function addTimeSlotToDraft(draft: ClassDraft, startTime: string): ClassDraft {
-  if (draft.timeSlots.some(slot => slot.startTime === startTime)) return draft;
+// Horário novo no rascunho, com uma turma (do nível mais fraco — o admin
+// troca). Se o horário já existe, ou a lista de níveis ainda não carregou,
+// devolve o rascunho como estava.
+function addTimeSlotToDraft(
+  draft: ClassDraft,
+  startTime: string,
+  levels: Level[],
+): ClassDraft {
+  const level = nextCourtLevel(levels, 0);
+  if (!level || draft.timeSlots.some(slot => slot.startTime === startTime)) {
+    return draft;
+  }
   return {
     ...draft,
     timeSlots: sortTimeSlots([
       ...draft.timeSlots,
-      { startTime, courts: [newDraftCourt(nextCourtLevel(0))], enrollees: [] },
+      { startTime, courts: [newDraftCourt(level)], enrollees: [] },
     ]),
   };
 }
@@ -493,7 +447,7 @@ function draftEnrolleeName(enrollee: ClassDraftEnrollee): string {
   return enrollee.name;
 }
 
-function draftEnrolleeLevel(enrollee: ClassDraftEnrollee): ClassLevel | null {
+function draftEnrolleeLevel(enrollee: ClassDraftEnrollee): Level | null {
   return enrollee.level;
 }
 
@@ -540,7 +494,7 @@ function previewDraftTimeSlot(slot: ClassDraftTimeSlot): {
         break;
       case "NO_TURMA":
         problems.push(
-          `${draftEnrolleeName(enrollee)} é ${level} e não há turma ${level} neste horário.`,
+          `${draftEnrolleeName(enrollee)} é ${level?.name} e não há turma ${level?.name} neste horário.`,
         );
         break;
     }
@@ -578,7 +532,7 @@ function buildCreateTimeSlotsInput(
     lockAt: draft.lockAt ?? undefined,
     timeSlots: draft.timeSlots.map(slot => ({
       startTime: slot.startTime,
-      courts: slot.courts.map(court => ({ classLevel: court.classLevel })),
+      courts: slot.courts.map(court => ({ levelId: court.classLevel.id })),
       enrollees: slot.enrollees.map(e => ({ userId: e.userId })),
     })),
   };
@@ -598,7 +552,6 @@ export const aulaService = {
   deleteCourt,
   getOpeningNotificationToday,
   notifyClassesOpened,
-  isClassLevel,
   hasCourtForLevel,
   turmaLabelsOf,
   describeTurmas,

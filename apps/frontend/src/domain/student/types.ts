@@ -1,4 +1,4 @@
-import { ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { Side } from "@domain/enrollment/types";
 
 // Um aluno na visão do admin (GET /students): uma conta. `side` null = conta
@@ -9,11 +9,11 @@ export type Student = {
   name: string;
   photoUrl: string | null;
   side: Side | null;
-  level: ClassLevel | null;
+  level: Level | null;
   phone: string | null;
   // Dia do último horário em que se inscreveu (YYYY-MM-DD).
   lastEnrolledAt: string | null;
 };
 
-// Filtro da tela "Alunos": um nível, "sem nível" ou todos.
-export type StudentLevelFilter = ClassLevel | "none" | "all";
+// Filtro da tela "Alunos": o id de um nível, "sem nível" ou todos.
+export type StudentLevelFilter = number | "none" | "all";

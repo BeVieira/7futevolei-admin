@@ -1,4 +1,4 @@
-import { CLASS_LEVELS, ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { studentApi } from "./api";
 import { Side } from "@domain/enrollment/types";
 import { Student, StudentLevelFilter } from "./types";
@@ -7,17 +7,14 @@ function listStudents(search?: string) {
   return studentApi.listStudents(search);
 }
 
-function setStudentLevel(
-  student: Pick<Student, "id">,
-  level: ClassLevel | null,
-) {
-  return studentApi.setStudentLevel(student, level);
+function setStudentLevel(student: Pick<Student, "id">, levelId: number | null) {
+  return studentApi.setStudentLevel(student, levelId);
 }
 
 function createGuest(guest: {
   name: string;
   side: Side;
-  level: ClassLevel | null;
+  levelId: number | null;
 }) {
   return studentApi.createGuest(guest);
 }
@@ -28,20 +25,22 @@ function matchesLevelFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "none") return student.level === null;
-  return student.level === filter;
+  return student.level?.id === filter;
 }
 
 // Quantos alunos em cada filtro (os chips da tela "Alunos").
 function countByLevelFilter(
   students: Student[],
-): Record<StudentLevelFilter, number> {
-  const counts = {
-    all: students.length,
-    none: 0,
-    ...Object.fromEntries(CLASS_LEVELS.map(level => [level, 0])),
-  } as Record<StudentLevelFilter, number>;
+  levels: Level[],
+): Map<StudentLevelFilter, number> {
+  const counts = new Map<StudentLevelFilter, number>([
+    ["all", students.length],
+    ["none", 0],
+    ...levels.map((level): [StudentLevelFilter, number] => [level.id, 0]),
+  ]);
   for (const student of students) {
-    counts[student.level ?? "none"]++;
+    const key = student.level?.id ?? "none";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
 }
@@ -73,8 +72,8 @@ function normalizeName(name: string): string {
     .replace(/\s+/g, " ");
 }
 
-function studentLevelLabel(level: ClassLevel | null): string {
-  return level ?? "Sem nível";
+function studentLevelLabel(level: Level | null): string {
+  return level?.name ?? "Sem nível";
 }
 
 export const studentService = {

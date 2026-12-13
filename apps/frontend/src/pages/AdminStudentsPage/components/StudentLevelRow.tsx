@@ -1,9 +1,10 @@
 import { Avatar } from "@components";
 import {
-  CLASS_LEVELS,
-  ClassLevel,
+  Level,
   Student,
   enrollmentService,
+  levelService,
+  useGetLevels,
   useSetStudentLevel,
 } from "@domain";
 import { formatShortDate } from "@utils";
@@ -15,11 +16,13 @@ type Props = {
   onLevelChosen?: () => void;
 };
 
-// Rótulo curto pra caber os três botões numa linha no celular.
-const SHORT_LABELS: Record<ClassLevel, string> = {
+// Rótulo curto (pelo nome do nível) pra caber os botões numa linha no
+// celular. Nível sem abreviação aqui mostra o nome inteiro.
+const SHORT_LABELS: Record<string, string> = {
   Iniciante: "Inic.",
   Intermediário: "Interm.",
-  Avançado: "Avanç.",
+  "Avançado A": "Avanç. A",
+  "Avançado B": "Avanç. B",
 };
 
 // Uma pessoa na lista "Alunos": quem é e o nível em três botões — um toque
@@ -27,12 +30,13 @@ const SHORT_LABELS: Record<ClassLevel, string> = {
 // nível".
 export function StudentLevelRow({ student, onLevelChosen }: Props) {
   const setLevelMutation = useSetStudentLevel();
+  const { data: levels = [] } = useGetLevels();
 
-  function choose(level: ClassLevel) {
+  function choose(level: Level) {
     onLevelChosen?.();
     setLevelMutation.mutate({
       student,
-      level: student.level === level ? null : level,
+      level: levelService.isSameLevel(student.level, level) ? null : level,
     });
   }
 
@@ -72,16 +76,19 @@ export function StudentLevelRow({ student, onLevelChosen }: Props) {
       <div
         role="group"
         aria-label={`Nível de ${student.name}`}
-        className="grid flex-none grid-cols-3 gap-1 rounded-md bg-raised p-1 sm:w-72"
+        className="grid flex-none gap-1 rounded-md bg-raised p-1 sm:w-96"
+        style={{
+          gridTemplateColumns: `repeat(${levels.length}, minmax(0, 1fr))`,
+        }}
       >
-        {CLASS_LEVELS.map(level => {
-          const selected = student.level === level;
+        {levels.map(level => {
+          const selected = levelService.isSameLevel(student.level, level);
           return (
             <button
-              key={level}
+              key={level.id}
               type="button"
               aria-pressed={selected}
-              title={level}
+              title={level.name}
               onClick={() => choose(level)}
               className={`min-h-[40px] rounded px-2 py-2 text-sm font-medium transition-colors ${
                 selected
@@ -89,8 +96,10 @@ export function StudentLevelRow({ student, onLevelChosen }: Props) {
                   : "text-muted hover:bg-card hover:text-ink"
               }`}
             >
-              <span className="sm:hidden">{SHORT_LABELS[level]}</span>
-              <span className="hidden sm:inline">{level}</span>
+              <span className="sm:hidden">
+                {SHORT_LABELS[level.name] ?? level.name}
+              </span>
+              <span className="hidden sm:inline">{level.name}</span>
             </button>
           );
         })}

@@ -1,5 +1,5 @@
 import { SideSlots } from "./SideSlots";
-import { TimeSlotSummary, aulaService } from "@domain";
+import { TimeSlotSummary, aulaService, useGetLevels } from "@domain";
 
 type Props = {
   timeSlot: TimeSlotSummary;
@@ -13,15 +13,16 @@ type Props = {
 // lado com 18rem cada (o card cresce até esse tamanho e as turmas quebram
 // linha se não couberem).
 export function CourtLineups({ timeSlot, myCourtId }: Props) {
+  const { data: levels = [] } = useGetLevels();
   // Pro aluno a turma é o nível (número só se o nível se repete).
   const turmaLabels = aulaService.turmaLabelsOf(
     timeSlot.lineups.map(l => ({ id: l.courtId, classLevel: l.classLevel })),
   );
   return (
     <div className="flex flex-col gap-x-4 gap-y-3 sm:flex-row sm:flex-wrap sm:items-start">
-      {aulaService.sortLineupsByLevel(timeSlot.lineups).map(lineup => {
+      {aulaService.sortLineupsByLevel(timeSlot.lineups, levels).map(lineup => {
         const mine = lineup.courtId === myCourtId;
-        const label = turmaLabels.get(lineup.courtId) ?? lineup.classLevel;
+        const label = turmaLabels.get(lineup.courtId) ?? lineup.classLevel.name;
         const sideCapacity = Math.floor(lineup.capacity / 2);
         return (
           <section

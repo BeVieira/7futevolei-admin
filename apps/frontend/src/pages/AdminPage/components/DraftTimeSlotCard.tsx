@@ -11,7 +11,7 @@ import {
   ClassDraftEnrollee,
   ClassDraftEnrolleePreview,
   ClassDraftTimeSlot,
-  ClassLevel,
+  Level,
   aulaService,
   enrollmentService,
 } from "@domain";
@@ -23,7 +23,7 @@ type Props = {
   onAddEnrollee: (enrollee: ClassDraftEnrollee) => void;
   onRemoveEnrollee: (index: number) => void;
   onAddCourt: () => void;
-  onSetCourtLevel: (courtId: string, level: ClassLevel) => void;
+  onSetCourtLevel: (courtId: string, level: Level) => void;
   onRemoveCourt: (courtId: string) => void;
   onRemoveTimeSlot: () => void;
 };

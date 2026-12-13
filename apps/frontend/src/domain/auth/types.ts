@@ -1,4 +1,4 @@
-import { ClassLevel } from "@domain/aula/types";
+import { Level } from "@domain/level/types";
 import { Side } from "@domain/enrollment/types";
 
 export type UserRole = "STUDENT" | "ADMIN";
@@ -15,7 +15,7 @@ export type Me = {
   // perfil); `null` = ainda não escolheu e precisa passar pelo /perfil.
   preferredSide: Side | null;
   // Nível dado pelo professor; `null` = ainda não classificado.
-  level: ClassLevel | null;
+  level: Level | null;
   // Celular mascarado ("(11) 9****-5678"); `null` em conta Google.
   phone: string | null;
   // Conta por celular tem senha; conta Google não.

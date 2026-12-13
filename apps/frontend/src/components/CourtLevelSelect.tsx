@@ -1,10 +1,10 @@
-import { CLASS_LEVELS, ClassLevel, aulaService } from "@domain";
+import { Level, levelService, useGetLevels } from "@domain";
 
 type Props = {
   id: string;
   label: string;
-  value: ClassLevel;
-  onChange: (level: ClassLevel) => void;
+  value: Level;
+  onChange: (level: Level) => void;
   disabled?: boolean;
 };
 
@@ -18,6 +18,13 @@ export function CourtLevelSelect({
   onChange,
   disabled = false,
 }: Props) {
+  const { data: levels = [] } = useGetLevels();
+  // Turma de um nível já aposentado: ele continua aparecendo selecionado,
+  // mesmo fora da lista de níveis ativos.
+  const options = levels.some(level => level.id === value.id)
+    ? levels
+    : [value, ...levels];
+
   return (
     <label htmlFor={id} className="flex min-w-0 flex-1 items-center gap-2">
       <span className="num whitespace-nowrap text-sm font-medium text-ink">
@@ -25,18 +32,17 @@ export function CourtLevelSelect({
       </span>
       <select
         id={id}
-        value={value}
+        value={value.id}
         disabled={disabled}
         onChange={e => {
-          if (aulaService.isClassLevel(e.target.value)) {
-            onChange(e.target.value);
-          }
+          const level = levelService.findLevelById(options, e.target.value);
+          if (level) onChange(level);
         }}
         className="field min-w-0 flex-1 text-base"
       >
-        {CLASS_LEVELS.map(level => (
-          <option key={level} value={level}>
-            {level}
+        {options.map(level => (
+          <option key={level.id} value={level.id}>
+            {level.name}
           </option>
         ))}
       </select>

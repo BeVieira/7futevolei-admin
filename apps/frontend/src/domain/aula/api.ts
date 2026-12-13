@@ -1,7 +1,6 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
 import {
   AdminTimeSlotDetail,
-  ClassLevel,
   ClassOpeningNotification,
   Court,
   CourtChanges,
@@ -64,12 +63,12 @@ function deleteTimeSlot(id: number): Promise<void> {
 
 function addCourtToTimeSlot(
   timeSlotId: number,
-  classLevel: ClassLevel,
+  levelId: number,
 ): Promise<Court> {
   return apiFetch(`${BASE_URL}/${timeSlotId}/courts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ classLevel }),
+    body: JSON.stringify({ levelId }),
   }).then(res => handleResponse(res));
 }
 

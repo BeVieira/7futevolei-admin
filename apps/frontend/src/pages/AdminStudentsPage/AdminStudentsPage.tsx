@@ -2,17 +2,11 @@ import { useMemo, useState } from "react";
 import { StudentLevelRow } from "./components/StudentLevelRow";
 import { AdminTabs, Card } from "@components";
 import {
-  CLASS_LEVELS,
   StudentLevelFilter,
   studentService,
+  useGetLevels,
   useGetStudents,
 } from "@domain";
-
-const FILTERS: { key: StudentLevelFilter; label: string }[] = [
-  { key: "none", label: "Sem nível" },
-  ...CLASS_LEVELS.map(level => ({ key: level, label: level })),
-  { key: "all", label: "Todos" },
-];
 
 // "Alunos": as contas numa lista só, pra o admin dar o nível de cada um —
 // uma vez por pessoa. Abre em "Sem nível" (quem jogou mais
@@ -26,10 +20,18 @@ export function AdminStudentsPage() {
   const [pinnedIds, setPinnedIds] = useState<Set<number>>(() => new Set());
 
   const { data: students = [], isLoading, isError, error } = useGetStudents();
+  const { data: levels = [] } = useGetLevels();
+
+  // Sem nível, um chip por nível (na ordem da API) e todos.
+  const filters: { key: StudentLevelFilter; label: string }[] = [
+    { key: "none", label: "Sem nível" },
+    ...levels.map(level => ({ key: level.id, label: level.name })),
+    { key: "all", label: "Todos" },
+  ];
 
   const counts = useMemo(
-    () => studentService.countByLevelFilter(students),
-    [students],
+    () => studentService.countByLevelFilter(students, levels),
+    [students, levels],
   );
 
   const visible = useMemo(() => {
@@ -76,7 +78,7 @@ export function AdminStudentsPage() {
         />
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <div className="flex min-w-max gap-2">
-            {FILTERS.map(({ key, label }) => {
+            {filters.map(({ key, label }) => {
               const active = filter === key;
               return (
                 <button
@@ -87,14 +89,14 @@ export function AdminStudentsPage() {
                   className={`num flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors ${
                     active
                       ? "border-accent bg-accent text-white"
-                      : key === "none" && counts.none > 0
+                      : key === "none" && (counts.get("none") ?? 0) > 0
                         ? "border-warning-border bg-warning-bg text-warning-ink"
                         : "border-control bg-card text-muted hover:text-ink"
                   }`}
                 >
                   {label}
                   <span className={active ? "text-white/80" : ""}>
-                    {counts[key]}
+                    {counts.get(key) ?? 0}
                   </span>
                 </button>
               );

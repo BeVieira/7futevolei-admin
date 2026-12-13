@@ -1,12 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { aulaService } from "@domain/aula/service";
-import { ClassLevel } from "@domain/aula/types";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-async function addCourt(timeSlotId: number, classLevel: ClassLevel) {
+async function addCourt(timeSlotId: number, levelId: number) {
   try {
-    return await aulaService.addCourtToTimeSlot(timeSlotId, classLevel);
+    return await aulaService.addCourtToTimeSlot(timeSlotId, levelId);
   } catch (err) {
     throw toActionError(err, "Erro ao adicionar a quadra");
   }
@@ -16,7 +15,7 @@ async function addCourt(timeSlotId: number, classLevel: ClassLevel) {
 export function useAddCourt(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (classLevel: ClassLevel) => addCourt(timeSlotId, classLevel),
+    mutationFn: (levelId: number) => addCourt(timeSlotId, levelId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
       queryClient.invalidateQueries({

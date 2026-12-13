@@ -1,14 +1,10 @@
 import { useState } from "react";
-import {
-  Button,
-  ClassSessionCard,
-  CourtLevelSelect,
-} from "@components";
+import { Button, ClassSessionCard, CourtLevelSelect } from "@components";
 import { PeopleIcon } from "@assets";
 import {
   AdminEnrollmentSummary,
   AdminTimeSlotDetail,
-  ClassLevel,
+  Level,
   Court,
   enrollmentService,
   useUpdateCourt,
@@ -46,7 +42,7 @@ export function AdminCourtCard({
   onRemoveEnrollment,
 }: Props) {
   const [editing, setEditing] = useState(false);
-  const [classLevel, setClassLevel] = useState<ClassLevel>(court.classLevel);
+  const [classLevel, setClassLevel] = useState<Level>(court.classLevel);
   const [capacity, setCapacity] = useState(court.capacity);
   const [lockAt, setLockAt] = useState("");
   const updateCourtMutation = useUpdateCourt(detail.id);
@@ -54,7 +50,7 @@ export function AdminCourtCard({
 
   const players = detail.confirmed.filter(e => e.courtId === court.id);
   const waitlist = showLevelWaitlist
-    ? detail.waitlist.filter(e => e.classLevel === court.classLevel)
+    ? detail.waitlist.filter(e => e.classLevel?.id === court.classLevel.id)
     : [];
   const day = detail.date.slice(0, 10);
   const saving =
@@ -75,7 +71,9 @@ export function AdminCourtCard({
   async function save() {
     try {
       const courtChanges = {
-        ...(classLevel !== court.classLevel ? { classLevel } : {}),
+        ...(classLevel.id !== court.classLevel.id
+          ? { levelId: classLevel.id }
+          : {}),
         ...(capacity !== court.capacity ? { capacity } : {}),
       };
       if (Object.keys(courtChanges).length > 0) {
@@ -95,7 +93,7 @@ export function AdminCourtCard({
 
   return (
     <ClassSessionCard
-      title={court.classLevel}
+      title={court.classLevel.name}
       occupancy={{ filled: players.length, total: court.capacity }}
       headerRight={
         <span className="num flex items-center gap-1.5 text-sm text-muted">
@@ -223,7 +221,7 @@ export function AdminCourtCard({
       />
       {waitlist.length > 0 && (
         <EnrollmentList
-          label={`Lista de espera · ${court.classLevel}`}
+          label={`Lista de espera · ${court.classLevel.name}`}
           enrollments={waitlist}
           disabled={disabled}
           onRemove={onRemoveEnrollment}

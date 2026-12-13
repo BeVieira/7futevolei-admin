@@ -1,11 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ClassLevel } from "@domain/aula/types";
 import { Side } from "@domain/enrollment/types";
 import { studentService } from "@domain/student/service";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-type Vars = { name: string; side: Side; level: ClassLevel | null };
+type Vars = { name: string; side: Side; levelId: number | null };
 
 async function createGuest(guest: Vars) {
   try {
