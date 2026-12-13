@@ -82,7 +82,9 @@ export async function deleteOwnAccount(
   });
 
   await prisma.$transaction([
-    prisma.receipt.deleteMany({ where: { id: { in: receipts.map(r => r.id) } } }),
+    prisma.receipt.deleteMany({
+      where: { id: { in: receipts.map(r => r.id) } },
+    }),
     prisma.user.update({
       where: { id: userId },
       data: {
@@ -99,7 +101,7 @@ export async function deleteOwnAccount(
         failedLoginCount: 0,
         lockedUntil: null,
         preferredSide: null,
-        level: null,
+        levelId: null,
         privacyAcceptedAt: null,
         privacyNoticeVersion: null,
         deletedAt: new Date(),

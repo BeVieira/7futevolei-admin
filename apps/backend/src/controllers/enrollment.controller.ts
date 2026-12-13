@@ -1,15 +1,17 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
+import { levelSelect, serializeLevel } from "../lib/levels";
 
 // "Minhas aulas": as inscrições do usuário logado, pela sessão.
-// `enrollment.classLevel` é o nível da turma da inscrição (nulo enquanto
-// aguarda nível); `court`, a turma em que ele está confirmado.
+// `enrollment.classLevel` é o nível da turma da inscrição (`{ id, name }`,
+// nulo enquanto aguarda nível); `court`, a turma em que ele está confirmado.
 export async function listMyEnrollments(_req: Request, res: Response) {
   const enrollments = await prisma.enrollment.findMany({
     where: { userId: res.locals.user.id },
     include: {
       timeSlot: true,
-      court: true,
+      level: levelSelect,
+      court: { include: { level: levelSelect } },
       receipt: true,
     },
     orderBy: [
@@ -24,7 +26,7 @@ export async function listMyEnrollments(_req: Request, res: Response) {
         id: e.id,
         side: e.side,
         status: e.status,
-        classLevel: e.classLevel,
+        classLevel: serializeLevel(e.level),
         createdAt: e.createdAt,
       },
       timeSlot: {
@@ -34,7 +36,7 @@ export async function listMyEnrollments(_req: Request, res: Response) {
         endTime: e.timeSlot.endTime,
       },
       court: e.court
-        ? { id: e.court.id, classLevel: e.court.classLevel }
+        ? { id: e.court.id, classLevel: serializeLevel(e.court.level) }
         : null,
       receipt: e.receipt
         ? {

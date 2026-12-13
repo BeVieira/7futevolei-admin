@@ -75,7 +75,7 @@ async function main() {
     assert.ok(!user.phoneEncrypted?.includes("987650001"));
     assert.ok(!user.passwordHash?.includes("senha-forte"));
 
-    const profile = toUserProfile(user);
+    const profile = await toUserProfile(user);
     assert.equal(profile.phone, "(11) 9****-0001");
     assert.equal(profile.email, null);
     assert.equal(profile.hasPassword, true);
@@ -156,7 +156,7 @@ async function main() {
     assert.equal(reset.mustChangePassword, true);
     await rejects(loginWithPhone(phone, "nova-senha-123"), InvalidCredentialsError);
     const withTemp = await loginWithPhone(phone, temp);
-    assert.equal(toUserProfile(withTemp).mustChangePassword, true);
+    assert.equal((await toUserProfile(withTemp)).mustChangePassword, true);
 
     // --- conta Google não tem senha pra trocar/resetar ------------------
     const google = await prisma.user.create({

@@ -190,7 +190,7 @@ export async function register(req: Request, res: Response) {
   try {
     const user = await registerWithPhone(result.data);
     setSessionCookies(res, await issueSession(user));
-    res.status(201).json(toUserProfile(user));
+    res.status(201).json(await toUserProfile(user));
   } catch (error) {
     if (error instanceof PhoneAlreadyRegisteredError) {
       res.status(409).json({ error: error.message });
@@ -211,7 +211,7 @@ export async function loginWithPhoneNumber(req: Request, res: Response) {
   try {
     const user = await loginWithPhone(result.data.phone, result.data.password);
     setSessionCookies(res, await issueSession(user));
-    res.json(toUserProfile(user));
+    res.json(await toUserProfile(user));
   } catch (error) {
     if (error instanceof InvalidCredentialsError) {
       res.status(401).json({ error: error.message });
@@ -242,7 +242,7 @@ export async function changeMyPassword(req: Request, res: Response) {
       result.data.currentPassword,
       result.data.newPassword,
     );
-    res.json(toUserProfile(user));
+    res.json(await toUserProfile(user));
   } catch (error) {
     if (error instanceof InvalidCredentialsError) {
       // 400, não 401: o front trata 401 como sessão caída e desloga.
@@ -308,7 +308,7 @@ export async function refresh(req: Request, res: Response) {
   try {
     const { user, ...tokens } = await refreshSession(token);
     setSessionCookies(res, tokens);
-    res.json(toUserProfile(user));
+    res.json(await toUserProfile(user));
   } catch (error) {
     if (error instanceof InvalidSessionError) {
       clearSessionCookies(res);
@@ -347,5 +347,5 @@ export async function me(_req: Request, res: Response) {
     return;
   }
 
-  res.json(toUserProfile(user));
+  res.json(await toUserProfile(user));
 }

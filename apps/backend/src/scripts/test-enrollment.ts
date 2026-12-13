@@ -14,13 +14,25 @@ import { addCourtToTimeSlot, updateCourt } from "../lib/time-slot-service";
 // dentro do container do backend): cria um horário de teste num dia bem no
 // futuro, exercita a fila por turma e apaga tudo no fim.
 async function main() {
+  // Os níveis vêm do seed da migration `levels_table`.
+  const levels = new Map(
+    (await prisma.level.findMany()).map(level => [level.name, level]),
+  );
+  const levelOf = (name: string) => {
+    const level = levels.get(name);
+    assert.ok(level, `nível ${name} não existe`);
+    return level;
+  };
+
   const timeSlot = await prisma.timeSlot.create({
     data: {
       date: new Date("2099-01-01T00:00:00.000Z"),
       startTime: "09:00",
       endTime: "10:00",
       // 4 vagas por lado, só Intermediário.
-      courts: { create: [{ classLevel: "Intermediário", capacity: 8 }] },
+      courts: {
+        create: [{ levelId: levelOf("Intermediário").id, capacity: 8 }],
+      },
     },
     include: { courts: true },
   });
@@ -36,7 +48,7 @@ async function main() {
         emailEncrypted: "x",
         name,
         preferredSide: "RIGHT",
-        level,
+        levelId: level === null ? null : levelOf(level).id,
       },
     });
     userIds.push(user.id);
@@ -67,8 +79,8 @@ async function main() {
     );
     console.log("Sem turma do nível: ok");
 
-    // Sem nível: aguardando, não ocupa vaga. Classificado como Avançado
-    // (sem turma Avançado ainda) continua aguardando; turma Avançado nova
+    // Sem nível: aguardando, não ocupa vaga. Classificado como Avançado A
+    // (sem turma Avançado A ainda) continua aguardando; turma Avançado A nova
     // → entra nela.
     const novatoUser = await newUser("Novato", null);
     const { enrollment: novato } = await enrollInTimeSlot(timeSlot.id, {
@@ -78,16 +90,23 @@ async function main() {
     await inSerializableTransaction(async tx => {
       await tx.user.update({
         where: { id: novatoUser.id },
-        data: { level: "Avançado" },
+        data: { levelId: levelOf("Avançado A").id },
       });
-      await routeAwaitingEnrollments(tx, { userId: novatoUser.id }, "Avançado");
+      await routeAwaitingEnrollments(
+        tx,
+        { userId: novatoUser.id },
+        levelOf("Avançado A"),
+      );
     });
     assert.equal(
       (await prisma.enrollment.findUniqueOrThrow({ where: { id: novato.id } }))
         .status,
       "AWAITING_LEVEL",
     );
-    const avancado = await addCourtToTimeSlot(timeSlot.id, "Avançado");
+    const avancado = await addCourtToTimeSlot(
+      timeSlot.id,
+      levelOf("Avançado A").id,
+    );
     const novatoDepois = await prisma.enrollment.findUniqueOrThrow({
       where: { id: novato.id },
     });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CLASS_LEVELS } from "../lib/class-levels";
+import { levelIdSchema } from "./level.schema";
 
 // Lista de alunos do admin (contas). `search` filtra por pedaço do nome,
 // ou pelo e-mail ou celular inteiro.
@@ -13,12 +13,11 @@ export const createGuestSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
     side: z.enum(["LEFT", "RIGHT"]),
-    level: z.enum(CLASS_LEVELS).nullable().default(null),
+    levelId: levelIdSchema.nullable().default(null),
   })
   .strict();
 
-// Classificar um aluno: um dos três níveis, ou `null` pra voltar a "sem
-// nível".
+// Classificar um aluno: o id de um nível, ou `null` pra voltar a "sem nível".
 export const setStudentLevelSchema = z.object({
-  level: z.enum(CLASS_LEVELS).nullable(),
+  levelId: levelIdSchema.nullable(),
 });

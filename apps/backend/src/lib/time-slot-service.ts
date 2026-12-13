@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { levelSelect, requireActiveLevel } from "./levels";
 import {
   AlreadyEnrolledError,
   LevelNotAvailableError,
@@ -64,15 +65,15 @@ export type AdminEnrollee = { userId: number };
 export type NewTimeSlot = {
   startTime: string;
   endTime: string;
-  courts: { classLevel: string }[];
+  courts: { levelId: number }[];
   enrollees: AdminEnrollee[];
 };
 
 export const timeSlotWithEnrollments = {
-  courts: { orderBy: { id: "asc" } },
+  courts: { orderBy: { id: "asc" }, include: { level: levelSelect } },
   enrollments: {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    include: { user: { select: { name: true } } },
+    include: { user: { select: { name: true } }, level: levelSelect },
   },
 } satisfies Prisma.TimeSlotInclude;
 
@@ -96,12 +97,25 @@ export async function createTimeSlotsWithEnrollees(
     });
     if (existing) throw new TimeSlotAlreadyExistsError(existing.startTime);
 
+    // Toda turma do rascunho precisa de um nível que exista e esteja ativo.
+    for (const levelId of new Set(
+      slots.flatMap(s => s.courts.map(c => c.levelId)),
+    )) {
+      await requireActiveLevel(levelId, tx);
+    }
+
     const enrollees = slots.flatMap(s => s.enrollees);
     const userIds = [...new Set(enrollees.map(e => e.userId))];
 
     const users = await tx.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, name: true, preferredSide: true, level: true },
+      select: {
+        id: true,
+        name: true,
+        preferredSide: true,
+        levelId: true,
+        level: levelSelect,
+      },
     });
     const usersById = new Map(users.map(u => [u.id, u]));
 
@@ -140,7 +154,7 @@ export async function createTimeSlotsWithEnrollees(
           lockAt,
           courts: {
             create: slot.courts.map(court => ({
-              classLevel: court.classLevel,
+              levelId: court.levelId,
               capacity: DEFAULT_COURT_CAPACITY,
             })),
           },
@@ -156,25 +170,26 @@ export async function createTimeSlotsWithEnrollees(
         const user = usersById.get(enrollee.userId)!;
         const who = { userId: user.id };
         const side = user.preferredSide!;
-        const level = user.level;
+        const levelId = user.levelId;
         const name = user.name;
 
         let placement: {
           status: "CONFIRMED" | "WAITLISTED" | "AWAITING_LEVEL";
           courtId: number | null;
-          classLevel: string | null;
+          levelId: number | null;
         };
-        if (level === null) {
+        if (levelId === null) {
           placement = {
             status: "AWAITING_LEVEL",
             courtId: null,
-            classLevel: null,
+            levelId: null,
           };
         } else {
-          const turmas = timeSlot.courts.filter(c => c.classLevel === level);
+          const turmas = timeSlot.courts.filter(c => c.levelId === levelId);
           if (turmas.length === 0) {
+            const levelName = user.level?.name;
             throw new LevelNotAvailableError(
-              `${name} é ${level} e não há turma ${level} às ${slot.startTime}`,
+              `${name} é ${levelName} e não há turma ${levelName} às ${slot.startTime}`,
             );
           }
           const court = turmas.find(
@@ -186,13 +201,13 @@ export async function createTimeSlotsWithEnrollees(
             placement = {
               status: "CONFIRMED",
               courtId: court.id,
-              classLevel: level,
+              levelId,
             };
           } else {
             placement = {
               status: "WAITLISTED",
               courtId: null,
-              classLevel: level,
+              levelId,
             };
           }
         }
@@ -257,12 +272,10 @@ export async function deleteTimeSlotAndNotify(timeSlotId: number) {
 
 // Turma nova num horário já postado: sobe da espera daquele nível quem
 // couber nela, e entra quem aguardava turma desse nível.
-export async function addCourtToTimeSlot(
-  timeSlotId: number,
-  classLevel: string,
-) {
+export async function addCourtToTimeSlot(timeSlotId: number, levelId: number) {
   const { timeSlot, court, promoted } = await inSerializableTransaction(
     async tx => {
+      await requireActiveLevel(levelId, tx);
       const timeSlot = await tx.timeSlot.findUniqueOrThrow({
         where: { id: timeSlotId },
       });
@@ -271,11 +284,12 @@ export async function addCourtToTimeSlot(
         throw new TooManyCourtsError(MAX_COURTS_PER_TIME_SLOT);
       }
       const court = await tx.court.create({
-        data: { timeSlotId, classLevel, capacity: DEFAULT_COURT_CAPACITY },
+        data: { timeSlotId, levelId, capacity: DEFAULT_COURT_CAPACITY },
+        include: { level: levelSelect },
       });
       const promoted = [
-        ...(await promoteWaitlistBothSides(tx, timeSlotId, classLevel)),
-        ...(await routeAwaitingInTimeSlot(tx, timeSlotId, classLevel)),
+        ...(await promoteWaitlistBothSides(tx, timeSlotId, levelId)),
+        ...(await routeAwaitingInTimeSlot(tx, timeSlotId, levelId)),
       ];
       return { timeSlot, court, promoted };
     },
@@ -297,24 +311,26 @@ export async function addCourtToTimeSlot(
  */
 export async function updateCourt(
   courtId: number,
-  data: { classLevel?: string; capacity?: number },
+  data: { levelId?: number; capacity?: number },
 ) {
   const { timeSlot, court, promoted, demoted } =
     await inSerializableTransaction(async tx => {
       const current = await tx.court.findUniqueOrThrow({
         where: { id: courtId },
       });
-      if (
-        data.classLevel !== undefined &&
-        data.classLevel !== current.classLevel
-      ) {
+      if (data.levelId !== undefined && data.levelId !== current.levelId) {
+        await requireActiveLevel(data.levelId, tx);
         const confirmed = await tx.enrollment.count({
           where: { courtId, status: "CONFIRMED" },
         });
         if (confirmed > 0) throw new CourtNotEmptyError();
       }
 
-      const court = await tx.court.update({ where: { id: courtId }, data });
+      const court = await tx.court.update({
+        where: { id: courtId },
+        data,
+        include: { level: levelSelect },
+      });
       const timeSlot = await tx.timeSlot.findUniqueOrThrow({
         where: { id: court.timeSlotId },
       });
@@ -323,13 +339,9 @@ export async function updateCourt(
         ...(await promoteWaitlistBothSides(
           tx,
           court.timeSlotId,
-          court.classLevel,
+          court.levelId,
         )),
-        ...(await routeAwaitingInTimeSlot(
-          tx,
-          court.timeSlotId,
-          court.classLevel,
-        )),
+        ...(await routeAwaitingInTimeSlot(tx, court.timeSlotId, court.levelId)),
       ];
       return { timeSlot, court, promoted, demoted };
     });
@@ -372,12 +384,7 @@ export async function deleteCourt(courtId: number) {
       const promoted = [];
       for (const side of ["LEFT", "RIGHT"] as const) {
         promoted.push(
-          ...(await promoteWaitlist(
-            tx,
-            court.timeSlotId,
-            court.classLevel,
-            side,
-          )),
+          ...(await promoteWaitlist(tx, court.timeSlotId, court.levelId, side)),
         );
       }
       const displacedIds = new Set(displaced.map(e => e.id));

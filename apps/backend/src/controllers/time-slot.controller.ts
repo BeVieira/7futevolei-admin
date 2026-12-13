@@ -2,6 +2,12 @@ import { Request, Response } from "express";
 import { Court, Enrollment, Prisma, Receipt } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import {
+  LevelDto,
+  LevelNotFoundError,
+  levelSelect,
+  serializeLevel,
+} from "../lib/levels";
+import {
   BRAZIL_UTC_OFFSET_HOURS,
   isClassSessionLocked,
 } from "../lib/class-session-lock";
@@ -102,6 +108,10 @@ function respondWithKnownError(res: Response, error: unknown): boolean {
     res.status(409).json({ error: error.message });
     return true;
   }
+  if (error instanceof LevelNotFoundError) {
+    res.status(400).json({ error: error.message });
+    return true;
+  }
   if (
     error instanceof UserNotFoundError ||
     error instanceof EnrollmentNotFoundError
@@ -119,19 +129,23 @@ function respondWithKnownError(res: Response, error: unknown): boolean {
   return false;
 }
 
+// `level` é o nível da turma da inscrição (null = aguardando nível).
 type EnrollmentWithNames = Enrollment & {
   user: { name: string };
+  level: LevelDto | null;
 };
+
+type CourtWithLevel = Court & { level: LevelDto };
 
 // Nome exibido: sempre o nome atual do usuário.
 function displayNameOf(e: EnrollmentWithNames): string {
   return e.user.name;
 }
 
-function serializeCourt(court: Court) {
+function serializeCourt(court: CourtWithLevel) {
   return {
     id: court.id,
-    classLevel: court.classLevel,
+    classLevel: serializeLevel(court.level),
     capacity: court.capacity,
   };
 }
@@ -142,7 +156,7 @@ type TimeSlotWithEnrollments<E extends EnrollmentWithNames> = {
   startTime: string;
   endTime: string;
   lockAt: string | null;
-  courts: Court[];
+  courts: CourtWithLevel[];
   enrollments: E[];
 };
 
@@ -190,7 +204,7 @@ function serializeSummary(
 // nível, então turmas do mesmo nível mostram o mesmo número). Só nomes — o
 // nível individual continua só na visão do admin; o da turma é público.
 function serializeLineups(
-  courts: Court[],
+  courts: CourtWithLevel[],
   confirmed: EnrollmentWithNames[],
   waitlisted: EnrollmentWithNames[],
 ) {
@@ -202,12 +216,11 @@ function serializeLineups(
     .sort((a, b) => a.id - b.id)
     .map(court => ({
       courtId: court.id,
-      classLevel: court.classLevel,
+      classLevel: serializeLevel(court.level),
       capacity: court.capacity,
       left: namesOf(court.id, "LEFT"),
       right: namesOf(court.id, "RIGHT"),
-      waitlistCount: waitlisted.filter(e => e.classLevel === court.classLevel)
-        .length,
+      waitlistCount: waitlisted.filter(e => e.levelId === court.levelId).length,
     }));
 }
 
@@ -219,13 +232,13 @@ function serializeEnrollmentForPublic(e: EnrollmentWithNames) {
     id: e.id,
     studentName: displayNameOf(e),
     side: e.side,
-    classLevel: e.classLevel,
+    classLevel: serializeLevel(e.level),
     createdAt: e.createdAt,
   };
 }
 
-type AdminEnrollmentRow = Enrollment & {
-  user: { name: string; level: string | null; isGuest: boolean };
+type AdminEnrollmentRow = EnrollmentWithNames & {
+  user: { name: string; level: LevelDto | null; isGuest: boolean };
   receipt: Receipt | null;
 };
 
@@ -235,7 +248,7 @@ function serializeEnrollmentForAdmin(e: AdminEnrollmentRow) {
   return {
     ...serializeEnrollmentForPublic(e),
     userId: e.userId,
-    level: e.user.level,
+    level: serializeLevel(e.user.level),
     isGuest: e.user.isGuest,
     courtId: e.courtId,
     receipt: e.receipt
@@ -401,12 +414,15 @@ export async function getTimeSlotAdminDetail(req: Request, res: Response) {
       : await prisma.timeSlot.findUnique({
           where: { id },
           include: {
-            courts: { orderBy: { id: "asc" } },
+            courts: { orderBy: { id: "asc" }, include: { level: levelSelect } },
             enrollments: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
               include: {
                 receipt: true,
-                user: { select: { name: true, level: true, isGuest: true } },
+                level: levelSelect,
+                user: {
+                  select: { name: true, level: levelSelect, isGuest: true },
+                },
               },
             },
           },
@@ -476,7 +492,7 @@ export async function addCourtHandler(req: Request, res: Response) {
   }
 
   try {
-    const court = await addCourtToTimeSlot(id, result.data.classLevel);
+    const court = await addCourtToTimeSlot(id, result.data.levelId);
     res.status(201).json(serializeCourt(court));
   } catch (error) {
     if (respondWithKnownError(res, error)) return;
@@ -543,7 +559,7 @@ async function respondWithEnrollment(
         studentName: displayNameOf(enrollment),
         side: enrollment.side,
         status: enrollment.status,
-        classLevel: enrollment.classLevel,
+        classLevel: serializeLevel(enrollment.level),
         createdAt: enrollment.createdAt,
       },
       ...counters,

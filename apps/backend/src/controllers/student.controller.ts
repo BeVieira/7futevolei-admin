@@ -1,6 +1,11 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import {
+  LevelDto,
+  LevelNotFoundError,
+  requireActiveLevel,
+} from "../lib/levels";
 import { hashEmail } from "../lib/email-crypto";
 import { maskPhone, normalizeBrazilianMobile } from "../lib/phone";
 import { decryptPhone, hashPhone } from "../lib/phone-crypto";
@@ -24,7 +29,8 @@ type StudentRow = {
   name: string;
   photoUrl: string | null;
   side: "LEFT" | "RIGHT" | null;
-  level: string | null;
+  levelId: number | null;
+  levelName: string | null;
   lastEnrolledAt: Date | null;
   phoneEncrypted: string | null;
 };
@@ -64,11 +70,13 @@ export async function listStudents(req: Request, res: Response) {
 
   const rows = await prisma.$queryRaw<StudentRow[]>(Prisma.sql`
     SELECT u."id", u."name", u."photoUrl",
-           u."preferredSide"::text AS "side", u."level", u."phoneEncrypted",
+           u."preferredSide"::text AS "side", l."id" AS "levelId",
+           l."name" AS "levelName", u."phoneEncrypted",
            (SELECT MAX(t."date") FROM "Enrollment" e
               JOIN "TimeSlot" t ON t."id" = e."timeSlotId"
              WHERE e."userId" = u."id") AS "lastEnrolledAt"
     FROM "User" u
+    LEFT JOIN "Level" l ON l."id" = u."levelId"
     WHERE u."deletedAt" IS NULL
       AND (
         ${pattern}::text IS NULL
@@ -82,16 +90,22 @@ export async function listStudents(req: Request, res: Response) {
 
   // O celular volta só mascarado, pra o admin distinguir homônimos.
   res.json(
-    rows.map(({ phoneEncrypted, lastEnrolledAt, ...row }) => {
-      const decrypted = phoneEncrypted ? decryptPhone(phoneEncrypted) : null;
-      return {
-        ...row,
-        phone: decrypted ? maskPhone(decrypted) : null,
-        lastEnrolledAt: lastEnrolledAt
-          ? lastEnrolledAt.toISOString().slice(0, 10)
-          : null,
-      };
-    }),
+    rows.map(
+      ({ phoneEncrypted, lastEnrolledAt, levelId, levelName, ...row }) => {
+        const decrypted = phoneEncrypted ? decryptPhone(phoneEncrypted) : null;
+        return {
+          ...row,
+          level:
+            levelId !== null && levelName !== null
+              ? { id: levelId, name: levelName }
+              : null,
+          phone: decrypted ? maskPhone(decrypted) : null,
+          lastEnrolledAt: lastEnrolledAt
+            ? lastEnrolledAt.toISOString().slice(0, 10)
+            : null,
+        };
+      },
+    ),
   );
 }
 
@@ -106,9 +120,19 @@ export async function createGuest(req: Request, res: Response) {
     return;
   }
 
-  const { name, side, level } = result.data;
+  const { name, side, levelId } = result.data;
+  let level: LevelDto | null = null;
+  try {
+    level = levelId === null ? null : await requireActiveLevel(levelId);
+  } catch (error) {
+    if (error instanceof LevelNotFoundError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
   const user = await prisma.user.create({
-    data: { name, preferredSide: side, level, isGuest: true },
+    data: { name, preferredSide: side, levelId, isGuest: true },
   });
 
   res.status(201).json({
@@ -130,7 +154,7 @@ function parseId(value: string): number | null {
 async function setLevel(
   req: Request,
   res: Response,
-  update: (id: number, level: string | null) => Promise<unknown>,
+  update: (id: number, levelId: number | null) => Promise<LevelDto | null>,
 ) {
   const id = parseId(req.params.id);
   const result = setStudentLevelSchema.safeParse(req.body);
@@ -145,9 +169,13 @@ async function setLevel(
   }
 
   try {
-    await update(id, result.data.level);
-    res.json({ id, level: result.data.level });
+    const level = await update(id, result.data.levelId);
+    res.json({ id, level });
   } catch (error) {
+    if (error instanceof LevelNotFoundError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2025"
@@ -164,17 +192,20 @@ async function setLevel(
 // numa turma ou na espera ficam como estão — o nível novo só vale pras
 // próximas inscrições.
 export function setUserLevel(req: Request, res: Response) {
-  return setLevel(req, res, (id, level) =>
-    setLevelAndRoute(id, level),
-  );
+  return setLevel(req, res, (id, levelId) => setLevelAndRoute(id, levelId));
 }
 
-async function setLevelAndRoute(userId: number, level: string | null) {
-  const routed = await inSerializableTransaction(async tx => {
-    await tx.user.update({ where: { id: userId }, data: { level } });
-    return level === null
-      ? []
-      : routeAwaitingEnrollments(tx, { userId }, level);
+async function setLevelAndRoute(userId: number, levelId: number | null) {
+  const { level, routed } = await inSerializableTransaction(async tx => {
+    const level =
+      levelId === null ? null : await requireActiveLevel(levelId, tx);
+    await tx.user.update({ where: { id: userId }, data: { levelId } });
+    const routed =
+      level === null
+        ? []
+        : await routeAwaitingEnrollments(tx, { userId }, level);
+    return { level, routed };
   });
   notifyRouted(routed);
+  return level;
 }

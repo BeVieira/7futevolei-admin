@@ -31,20 +31,24 @@ async function main() {
   const filler = [];
   const created: { classIds: number[] } = { classIds: [] };
 
+  const iniciante = await prisma.level.findUniqueOrThrow({
+    where: { name: "Iniciante" },
+  });
+
   try {
     // Horário futuro com uma turma Iniciante de capacidade 2 (1 vaga por
     // lado): o usuário ocupa a vaga e um segundo aluno espera. Horário
     // passado: histórico.
     await prisma.user.update({
       where: { id: user.id },
-      data: { level: "Iniciante" },
+      data: { levelId: iniciante.id },
     });
     const future = await prisma.timeSlot.create({
       data: {
         date: new Date(Date.now() + 3 * DAY),
         startTime: "09:00",
         endTime: "10:00",
-        courts: { create: [{ classLevel: "Iniciante", capacity: 2 }] },
+        courts: { create: [{ levelId: iniciante.id, capacity: 2 }] },
       },
     });
     const past = await prisma.timeSlot.create({
@@ -52,7 +56,7 @@ async function main() {
         date: new Date(Date.now() - 400 * DAY),
         startTime: "09:00",
         endTime: "10:00",
-        courts: { create: [{ classLevel: "Iniciante", capacity: 2 }] },
+        courts: { create: [{ levelId: iniciante.id, capacity: 2 }] },
       },
     });
     created.classIds.push(future.id, past.id);
@@ -64,7 +68,7 @@ async function main() {
         emailEncrypted: "x",
         name: "Esperando",
         preferredSide: "LEFT",
-        level: "Iniciante",
+        levelId: iniciante.id,
       },
     });
     filler.push(waiting.id);
@@ -110,7 +114,7 @@ async function main() {
     assert.ok(gone.deletedAt);
     for (const field of [
       "googleId", "emailHash", "emailEncrypted", "phoneHash", "phoneEncrypted",
-      "passwordHash", "photoUrl", "preferredSide", "level", "privacyAcceptedAt",
+      "passwordHash", "photoUrl", "preferredSide", "levelId", "privacyAcceptedAt",
     ] as const) {
       assert.equal(gone[field], null, field);
     }

@@ -13,19 +13,22 @@ src/
   routes/          # Express Router + doc OpenAPI, um arquivo por recurso
     time-slot.routes.ts       # horários (timeSlotRouter) e quadras (courtRouter, /api/courts)
     student.routes.ts         # alunos do admin: lista as contas e dá o nível a cada uma
+    level.routes.ts           # GET /api/levels: níveis ativos, na ordem (público)
     user.routes.ts            # edição do próprio perfil
     job.routes.ts             # jobs chamados pelo cron externo (lembrete de comprovante)
   controllers/     # um handler por endpoint: valida, chama lib/, serializa a resposta
     time-slot.controller.ts
     student.controller.ts
+    level.controller.ts
   schemas/         # validação de payload com Zod
     time-slot.schema.ts
     student.schema.ts
+    level.schema.ts           # `levelIdSchema`: id de um nível (existir/estar ativo é checado em lib/levels.ts)
   lib/             # regra de negócio + utilitários compartilhados
     enrollment-service.ts     # inscrever/cancelar/remover; turma por nível, espera por nível, aguardando nível
     time-slot-service.ts      # postar rascunho, editar/excluir horário, acrescentar/editar/remover quadra
     class-session-lock.ts     # cálculo de trava de lista e fim da aula (data + horário)
-    class-levels.ts           # os três níveis e a ordem deles
+    levels.ts                 # tabela `Level`: `{ id, name }` da API, lista de ativos, `requireActiveLevel`
     prisma.ts                 # instância única do PrismaClient
     asyncHandler.ts           # adapta handler async pro Express
     swagger.ts                # schemas OpenAPI compartilhados
@@ -238,7 +241,7 @@ produção está no `DEPLOY.md`.
 `$queryRaw`, `ILIKE ... ESCAPE '!'` e o termo escapado (`escapeLikePattern`:
 `%`, `_` e `!`), em vez do `contains` do Prisma — assim o que o admin digita
 é buscado literalmente; também acha pelo e-mail ou celular inteiro (hash).
-Cada linha traz o nível, o celular mascarado e a data do último horário em
+Cada linha traz o nível (`{ id, name }` ou `null`, com `LEFT JOIN "Level"`), o celular mascarado e a data do último horário em
 que a pessoa se inscreveu. Sem `search`, devolve até 500 (a tela "Alunos" filtra no
 aparelho); com `search`, até 30 (a busca de inscrever).
 
@@ -383,14 +386,16 @@ passam as duas pela checagem de "já inscrito" e a segunda bate no
 ### Turma por nível: `placeInTurma` + `promoteWaitlist`
 
 Cada turma (`Court`) é exclusiva de um nível; a inscrição guarda o nível em
-que entrou (`Enrollment.classLevel`). Em `enrollment-service.ts`:
+que entrou (`Enrollment.levelId`). Dentro do backend o nível circula como
+`levelId` (número); só quem precisa do nome (aviso de push, mensagem de
+erro) recebe o `{ id, name }`. Em `enrollment-service.ts`:
 
-- `placeInTurma(tx, timeSlotId, side, level)` decide onde entra uma
+- `placeInTurma(tx, timeSlotId, side, levelId)` decide onde entra uma
   inscrição: sem nível → `AWAITING_LEVEL`; com nível → a 1ª turma do nível
-  (`orderBy id`) com vaga no lado, senão `WAITLISTED` com `classLevel`;
+  (`orderBy id`) com vaga no lado, senão `WAITLISTED` com `levelId`;
   sem turma do nível → `LevelNotAvailableError` (409). Usado na inscrição
   e ao classificar quem aguardava.
-- `promoteWaitlist(tx, timeSlotId, classLevel, side)` sobe a espera de um
+- `promoteWaitlist(tx, timeSlotId, levelId, side)` sobe a espera de um
   nível/lado, o mais antigo primeiro, enquanto houver vaga nas turmas do
   nível. Chamado sempre que abre vaga: `deleteAndPromoteNext`
   (cancelamento/remoção), turma nova, capacidade maior, nível de turma
@@ -398,7 +403,7 @@ que entrou (`Enrollment.classLevel`). Em `enrollment-service.ts`:
   responde `CourtNotEmptyError` (409).
 - `demoteTurmaOverflow` (capacidade menor): os últimos a entrar na turma
   voltam pra espera do nível.
-- `routeAwaitingEnrollments(tx, { userId }, level)`: ao dar nível a alguém
+- `routeAwaitingEnrollments(tx, { userId }, level)` (`level` = `{ id, name }`): ao dar nível a alguém
   (`PUT /students/.../level`), as inscrições dele que
   aguardavam nível passam por `placeInTurma`. `routeAwaitingInTimeSlot`
   faz o mesmo pros já classificados de um horário quando ganha uma turma
@@ -506,7 +511,7 @@ Cada rota tem um bloco `/** @openapi ... */` acima do registro
 (`timeSlotRouter.get(...)`), no formato JSDoc-OpenAPI processado por
 `swagger-jsdoc` (configurado em `lib/swagger.ts`, que também centraliza os
 `components.schemas` reaproveitados entre rotas — `TimeSlotSummary`,
-`Court`, `AdminEnrollment`, `BulkCreateInput`, `Student`, etc.). Doc disponível em `/docs` (Swagger
+`Court`, `Level`, `AdminEnrollment`, `BulkCreateInput`, `Student`, etc.). Doc disponível em `/docs` (Swagger
 UI) com o servidor rodando. Toda rota nova precisa do bloco correspondente
 — é a única documentação de contrato de API que existe no projeto.
 
@@ -606,6 +611,45 @@ celular ou senha). Convidados criados à mão antes dela, com um `googleId`
 `POST /api/students/guest` (admin) cria; o lembrete de cobrança
 (`receipt-reminders.ts`) ignora quem é `isGuest`. Teste:
 `src/scripts/test-guest.ts`.
+
+### Níveis: tabela `Level` e como a API fala deles
+
+Migration `20261217120000_levels_table`. Os níveis eram texto solto
+(`User.level`, `Court.classLevel`, `Enrollment.classLevel`); agora são a
+tabela `Level` (`name` único, `position` único = ordem do mais fraco pro
+mais forte, `active`) e as três colunas viraram FK: `User.levelId`
+(opcional), `Court.levelId` (obrigatório), `Enrollment.levelId` (opcional,
+nulo em `AWAITING_LEVEL`), todas `onDelete: Restrict` — nível com histórico
+não se apaga, se aposenta (`active = false`). A migration cria os quatro
+níveis, converte o texto pelo nome (o antigo "Avançado" vira "Avançado A") e
+**falha** se achar texto sem nível correspondente, em vez de virar "sem
+nível" em silêncio.
+
+Por que tabela e não enum do Postgres: renomear/reordenar/remover valor de
+enum é migration; com tabela, dividir um nível (como foi o Avançado) é um
+`INSERT` mais remanejar alunos.
+
+Contrato da API (`{ id, name }`, `lib/levels.ts`):
+
+- **Saída**: sempre o objeto `{ id, name }` — `Court.classLevel`,
+  `CourtLineup.classLevel`, `Enrollment.classLevel` (o da turma em que a
+  inscrição entrou, `null` aguardando nível), `level` do aluno/perfil/
+  inscrição do admin (o atual da pessoa, `null` sem nível). O nome das
+  chaves não mudou, só o tipo (de string pra objeto).
+- **Entrada**: só o id — `levelId` em `POST /time-slots/bulk` (por turma),
+  `POST /time-slots/:id/courts`, `PATCH /courts/:id`, `POST /students/guest`
+  e `PUT /students/users/:id/level` (`levelId: null` limpa o nível).
+- **Id inexistente ou de nível aposentado** → `LevelNotFoundError`
+  (`requireActiveLevel`), que vira `400`.
+- **`GET /api/levels`** (público): os níveis ativos por `position`. É a
+  única fonte da lista: o front não tem mais a lista fixa.
+- O perfil (`toUserProfile`) é assíncrono só pra buscar o `{ id, name }` do
+  `levelId` da conta.
+
+Não há CHECK ligando `status`, `courtId` e `levelId` da inscrição
+(`AWAITING_LEVEL` sem os dois, `WAITLISTED` só com nível, `CONFIRMED` com
+os dois): `courtId` é `onDelete: SetNull` e `deleteCourt` mexe nas
+inscrições antes de apagar a turma, então a regra fica no serviço.
 
 ### Migração `20261216120000_profile_photo`
 

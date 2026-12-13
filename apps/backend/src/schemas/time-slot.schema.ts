@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { CLASS_LEVELS } from "../lib/class-levels";
+import { levelIdSchema } from "./level.schema";
 import { MAX_COURTS_PER_TIME_SLOT } from "../lib/time-slot-service";
 
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 // Nível de uma turma: obrigatório — a turma é exclusiva daquele nível.
-const courtLevelSchema = z.enum(CLASS_LEVELS);
+const courtLevelIdSchema = levelIdSchema;
 
 export const updateTimeSlotSchema = z
   .object({
@@ -24,21 +24,20 @@ export const updateTimeSlotSchema = z
   );
 
 export const addCourtSchema = z.object({
-  classLevel: courtLevelSchema,
+  levelId: courtLevelIdSchema,
 });
 
 // Nível (só com a turma vazia de confirmados — ver `updateCourt`) e/ou
 // capacidade.
 export const updateCourtSchema = z
   .object({
-    classLevel: courtLevelSchema.optional(),
+    levelId: courtLevelIdSchema.optional(),
     capacity: z.number().int().positive().max(20).optional(),
   })
   .strict()
-  .refine(
-    data => data.classLevel !== undefined || data.capacity !== undefined,
-    { message: "Informe o nível ou a capacidade" },
-  );
+  .refine(data => data.levelId !== undefined || data.capacity !== undefined, {
+    message: "Informe o nível ou a capacidade",
+  });
 
 // Aluno se inscrevendo não manda corpo: quem é vem da sessão e o lado vem
 // do perfil (`User.preferredSide`).
@@ -56,7 +55,7 @@ export const adminEnrollSchema = z
 const draftTimeSlotSchema = z.object({
   startTime: z.string().regex(timeRegex, "Expected HH:MM format"),
   courts: z
-    .array(z.object({ classLevel: courtLevelSchema }))
+    .array(z.object({ levelId: courtLevelIdSchema }))
     .min(1)
     .max(MAX_COURTS_PER_TIME_SLOT),
   enrollees: z.array(adminEnrollSchema).max(200).default([]),

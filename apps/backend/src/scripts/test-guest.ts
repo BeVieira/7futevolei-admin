@@ -6,12 +6,15 @@ import { enrollInTimeSlot } from "../lib/enrollment-service";
 // dentro do container do backend): convidado é uma conta sem credencial que
 // se inscreve como qualquer outra. Apaga tudo no fim.
 async function main() {
+  const intermediario = await prisma.level.findUniqueOrThrow({
+    where: { name: "Intermediário" },
+  });
   const timeSlot = await prisma.timeSlot.create({
     data: {
       date: new Date("2099-01-02T00:00:00.000Z"),
       startTime: "09:00",
       endTime: "10:00",
-      courts: { create: [{ classLevel: "Intermediário", capacity: 8 }] },
+      courts: { create: [{ levelId: intermediario.id, capacity: 8 }] },
     },
   });
   const userIds: number[] = [];
@@ -21,7 +24,7 @@ async function main() {
       data: {
         name: "Vivi M",
         preferredSide: "LEFT",
-        level: "Intermediário",
+        levelId: intermediario.id,
         isGuest: true,
       },
     });

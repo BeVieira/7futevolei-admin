@@ -8,6 +8,7 @@ import { swaggerSpec } from "./lib/swagger";
 import { authRouter } from "./routes/auth.routes";
 import { enrollmentRouter } from "./routes/enrollment.routes";
 import { jobRouter } from "./routes/job.routes";
+import { levelRouter } from "./routes/level.routes";
 import { pushRouter } from "./routes/push.routes";
 import { studentRouter } from "./routes/student.routes";
 import { courtRouter, timeSlotRouter } from "./routes/time-slot.routes";
@@ -58,6 +59,7 @@ app.get("/health", (_req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/time-slots", timeSlotRouter);
 app.use("/api/courts", courtRouter);
+app.use("/api/levels", levelRouter);
 app.use("/api/students", studentRouter);
 app.use("/api/enrollments", enrollmentRouter);
 app.use("/api/push", pushRouter);

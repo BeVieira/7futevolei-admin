@@ -1,5 +1,6 @@
 import { Prisma, Side } from "@prisma/client";
 import { prisma } from "./prisma";
+import { LevelDto, levelSelect } from "./levels";
 import { isClassSessionLocked } from "./class-session-lock";
 import {
   CourtAssignedRecipient,
@@ -18,7 +19,7 @@ import {
 //   sem nenhuma turma do nível no horário, recusa;
 // - sem nível: "aguardando nível" — não ocupa vaga até o admin classificar
 //   a pessoa; aí entra na turma (ou na espera) como qualquer inscrição.
-// O nível usado é o da pessoa **na hora da inscrição** (`Enrollment.classLevel`):
+// O nível usado é o da pessoa **na hora da inscrição** (`Enrollment.levelId`):
 // mudar o nível depois só vale pras próximas inscrições.
 
 export class EnrollmentNotFoundError extends Error {
@@ -141,19 +142,19 @@ export type RebalanceOutcome = {
 };
 
 export type TurmaPlacement =
-  | { status: "CONFIRMED"; courtId: number; classLevel: string }
-  | { status: "WAITLISTED"; courtId: null; classLevel: string }
-  | { status: "AWAITING_LEVEL"; courtId: null; classLevel: null };
+  | { status: "CONFIRMED"; courtId: number; levelId: number }
+  | { status: "WAITLISTED"; courtId: null; levelId: number }
+  | { status: "AWAITING_LEVEL"; courtId: null; levelId: null };
 
 // A 1ª turma do nível (pela numeração) com vaga no lado, ou `null`.
 async function findTurmaWithRoom(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
-  classLevel: string,
+  levelId: number,
   side: Side,
 ): Promise<number | null> {
   const courts = await tx.court.findMany({
-    where: { timeSlotId, classLevel },
+    where: { timeSlotId, levelId },
     orderBy: { id: "asc" },
   });
   for (const court of courts) {
@@ -174,20 +175,20 @@ export async function placeInTurma(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
   side: Side,
-  level: string | null,
+  levelId: number | null,
 ): Promise<TurmaPlacement> {
-  if (level === null) {
-    return { status: "AWAITING_LEVEL", courtId: null, classLevel: null };
+  if (levelId === null) {
+    return { status: "AWAITING_LEVEL", courtId: null, levelId: null };
   }
   const turmas = await tx.court.count({
-    where: { timeSlotId, classLevel: level },
+    where: { timeSlotId, levelId },
   });
   if (turmas === 0) throw new LevelNotAvailableError();
 
-  const courtId = await findTurmaWithRoom(tx, timeSlotId, level, side);
+  const courtId = await findTurmaWithRoom(tx, timeSlotId, levelId, side);
   return courtId === null
-    ? { status: "WAITLISTED", courtId: null, classLevel: level }
-    : { status: "CONFIRMED", courtId, classLevel: level };
+    ? { status: "WAITLISTED", courtId: null, levelId }
+    : { status: "CONFIRMED", courtId, levelId };
 }
 
 /**
@@ -199,16 +200,16 @@ export async function placeInTurma(
 export async function promoteWaitlist(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
-  classLevel: string,
+  levelId: number,
   side: Side,
 ) {
   const promoted = [];
   const waitlist = await tx.enrollment.findMany({
-    where: { timeSlotId, classLevel, side, status: "WAITLISTED" },
+    where: { timeSlotId, levelId, side, status: "WAITLISTED" },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const next of waitlist) {
-    const courtId = await findTurmaWithRoom(tx, timeSlotId, classLevel, side);
+    const courtId = await findTurmaWithRoom(tx, timeSlotId, levelId, side);
     if (courtId === null) break;
     await tx.enrollment.update({
       where: { id: next.id },
@@ -224,10 +225,10 @@ export async function promoteWaitlist(
 export async function promoteWaitlistBothSides(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
-  classLevel: string,
+  levelId: number,
 ) {
-  const left = await promoteWaitlist(tx, timeSlotId, classLevel, "LEFT");
-  const right = await promoteWaitlist(tx, timeSlotId, classLevel, "RIGHT");
+  const left = await promoteWaitlist(tx, timeSlotId, levelId, "LEFT");
+  const right = await promoteWaitlist(tx, timeSlotId, levelId, "RIGHT");
   return [...left, ...right];
 }
 
@@ -268,7 +269,7 @@ export async function demoteTurmaOverflow(
 export async function routeAwaitingEnrollments(
   tx: Prisma.TransactionClient,
   who: { userId: number },
-  level: string,
+  level: LevelDto,
 ) {
   const awaiting = await tx.enrollment.findMany({
     where: { ...who, status: "AWAITING_LEVEL" },
@@ -287,7 +288,7 @@ export async function routeAwaitingEnrollments(
         tx,
         enrollment.timeSlotId,
         enrollment.side,
-        level,
+        level.id,
       );
     } catch (error) {
       if (error instanceof LevelNotAvailableError) continue;
@@ -303,7 +304,7 @@ export async function routeAwaitingEnrollments(
         recipient: {
           enrollmentId: enrollment.id,
           userId: enrollment.userId,
-          classLevel: placement.classLevel,
+          classLevel: level.name,
         },
       });
     }
@@ -319,13 +320,13 @@ export async function routeAwaitingEnrollments(
 export async function routeAwaitingInTimeSlot(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
-  classLevel: string,
+  levelId: number,
 ) {
   const awaiting = await tx.enrollment.findMany({
     where: {
       timeSlotId,
       status: "AWAITING_LEVEL",
-      user: { level: classLevel },
+      user: { levelId },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -335,7 +336,7 @@ export async function routeAwaitingInTimeSlot(
       tx,
       timeSlotId,
       enrollment.side,
-      classLevel,
+      levelId,
     );
     await tx.enrollment.update({
       where: { id: enrollment.id },
@@ -362,7 +363,7 @@ async function deleteAndPromoteNext(
     id: number;
     status: string;
     side: Side;
-    classLevel: string | null;
+    levelId: number | null;
   },
 ) {
   await tx.enrollment.delete({ where: { id: enrollment.id } });
@@ -371,12 +372,12 @@ async function deleteAndPromoteNext(
 
   // Saiu um confirmado: abriu vaga numa turma do nível dele — sobe o
   // próximo da espera daquele nível e lado.
-  if (enrollment.status === "CONFIRMED" && enrollment.classLevel !== null) {
+  if (enrollment.status === "CONFIRMED" && enrollment.levelId !== null) {
     promoted = recipientsOf(
       await promoteWaitlist(
         tx,
         timeSlotId,
-        enrollment.classLevel,
+        enrollment.levelId,
         enrollment.side,
       ),
     );
@@ -394,7 +395,7 @@ export type Enrollee = { userId: number };
 type ResolvedEnrollee = {
   who: { userId: number };
   side: Side;
-  level: string | null;
+  levelId: number | null;
 };
 
 async function resolveEnrollee(
@@ -414,7 +415,7 @@ async function resolveEnrollee(
   return {
     who: { userId: user.id },
     side: user.preferredSide,
-    level: user.level,
+    levelId: user.levelId,
   };
 }
 
@@ -423,7 +424,7 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
     return await inSerializableTransaction(async tx => {
       await tx.timeSlot.findUniqueOrThrow({ where: { id: timeSlotId } });
 
-      const { who, side, level } = await resolveEnrollee(
+      const { who, side, levelId } = await resolveEnrollee(
         tx,
         timeSlotId,
         enrollee,
@@ -431,11 +432,11 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
 
       // Na turma do nível, na espera dele, ou aguardando nível — ver
       // `placeInTurma` (horário sem turma do nível lança 409).
-      const placement = await placeInTurma(tx, timeSlotId, side, level);
+      const placement = await placeInTurma(tx, timeSlotId, side, levelId);
 
       const enrollment = await tx.enrollment.create({
         data: { timeSlotId, ...who, side, ...placement },
-        include: { user: { select: { name: true } } },
+        include: { user: { select: { name: true } }, level: levelSelect },
       });
 
       const counters = await getCounters(tx, timeSlotId);

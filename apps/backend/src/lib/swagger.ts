@@ -26,15 +26,22 @@ const options: swaggerJsdoc.Options = {
         },
       },
       schemas: {
+        Level: {
+          type: "object",
+          description:
+            "Nível de aula (tabela Level). A API sempre devolve { id, name }; quem escolhe um nível manda só o id.",
+          properties: {
+            id: { type: "integer", example: 1 },
+            name: { type: "string", example: "Iniciante" },
+          },
+          required: ["id", "name"],
+        },
         Court: {
           type: "object",
           description: "Uma turma (quadra) do horário, exclusiva de um nível.",
           properties: {
             id: { type: "integer", example: 1 },
-            classLevel: {
-              type: "string",
-              enum: ["Iniciante", "Intermediário", "Avançado"],
-            },
+            classLevel: { $ref: "#/components/schemas/Level" },
             capacity: { type: "integer", example: 8 },
           },
           required: ["id", "classLevel", "capacity"],
@@ -81,7 +88,7 @@ const options: swaggerJsdoc.Options = {
                     type: "object",
                     properties: {
                       courtId: { type: "integer" },
-                      classLevel: { type: "string" },
+                      classLevel: { $ref: "#/components/schemas/Level" },
                       capacity: { type: "integer" },
                       left: { type: "array", items: { type: "string" } },
                       right: { type: "array", items: { type: "string" } },
@@ -154,9 +161,9 @@ const options: swaggerJsdoc.Options = {
           description:
             "Mande ao menos um dos campos. O nível só muda com a turma vazia de confirmados (409).",
           properties: {
-            classLevel: {
-              type: "string",
-              enum: ["Iniciante", "Intermediário", "Avançado"],
+            levelId: {
+              type: "integer",
+              description: "Id de um nível ativo (GET /api/levels).",
             },
             capacity: { type: "integer", minimum: 1, maximum: 20 },
           },
@@ -201,8 +208,8 @@ const options: swaggerJsdoc.Options = {
             studentName: { type: "string", example: "Maria Silva" },
             side: { type: "string", enum: ["LEFT", "RIGHT"] },
             classLevel: {
-              type: "string",
               nullable: true,
+              allOf: [{ $ref: "#/components/schemas/Level" }],
               description:
                 "Nível da turma da inscrição (null = aguardando nível).",
             },
@@ -220,9 +227,9 @@ const options: swaggerJsdoc.Options = {
               properties: {
                 userId: { type: "integer" },
                 level: {
-                  type: "string",
                   nullable: true,
-                  enum: ["Iniciante", "Intermediário", "Avançado"],
+                  allOf: [{ $ref: "#/components/schemas/Level" }],
+                  description: "Nível atual da pessoa.",
                 },
                 courtId: { type: "integer", nullable: true },
                 receipt: {
@@ -297,7 +304,7 @@ const options: swaggerJsdoc.Options = {
                 "Quadra em que o admin colocou o aluno; null = a definir.",
               properties: {
                 id: { type: "integer" },
-                classLevel: { type: "string", nullable: true },
+                classLevel: { $ref: "#/components/schemas/Level" },
               },
             },
             receipt: {
@@ -334,12 +341,13 @@ const options: swaggerJsdoc.Options = {
                     items: {
                       type: "object",
                       properties: {
-                        classLevel: {
-                          type: "string",
-                          enum: ["Iniciante", "Intermediário", "Avançado"],
+                        levelId: {
+                          type: "integer",
+                          description:
+                            "Id de um nível ativo (GET /api/levels).",
                         },
                       },
-                      required: ["classLevel"],
+                      required: ["levelId"],
                     },
                   },
                   enrollees: {
@@ -352,14 +360,8 @@ const options: swaggerJsdoc.Options = {
               example: [
                 {
                   startTime: "07:00",
-                  courts: [
-                    { classLevel: "Iniciante" },
-                    { classLevel: "Intermediário" },
-                  ],
-                  enrollees: [
-                    { userId: 12 },
-                    { userId: 15 },
-                  ],
+                  courts: [{ levelId: 1 }, { levelId: 2 }],
+                  enrollees: [{ userId: 12 }, { userId: 15 }],
                 },
               ],
             },
@@ -384,9 +386,8 @@ const options: swaggerJsdoc.Options = {
             photoUrl: { type: "string", nullable: true },
             side: { type: "string", enum: ["LEFT", "RIGHT"], nullable: true },
             level: {
-              type: "string",
               nullable: true,
-              enum: ["Iniciante", "Intermediário", "Avançado"],
+              allOf: [{ $ref: "#/components/schemas/Level" }],
             },
             phone: {
               type: "string",
@@ -413,23 +414,22 @@ const options: swaggerJsdoc.Options = {
               description: "Apelido do convidado.",
             },
             side: { type: "string", enum: ["LEFT", "RIGHT"] },
-            level: {
-              type: "string",
+            levelId: {
+              type: "integer",
               nullable: true,
-              enum: ["Iniciante", "Intermediário", "Avançado"],
-              description: "Opcional; sem nível, a inscrição aguarda classificação.",
+              description:
+                "Opcional; id de um nível ativo. Sem nível, a inscrição aguarda classificação.",
             },
           },
         },
         SetLevelInput: {
           type: "object",
-          required: ["level"],
+          required: ["levelId"],
           properties: {
-            level: {
-              type: "string",
+            levelId: {
+              type: "integer",
               nullable: true,
-              enum: ["Iniciante", "Intermediário", "Avançado"],
-              description: "null volta pra sem nível.",
+              description: "Id de um nível ativo; null volta pra sem nível.",
             },
           },
         },
@@ -459,9 +459,8 @@ const options: swaggerJsdoc.Options = {
                 "Lado da quadra em que o usuário é inscrito; null = ainda não escolheu (não pode se inscrever).",
             },
             level: {
-              type: "string",
               nullable: true,
-              enum: ["Iniciante", "Intermediário", "Avançado"],
+              allOf: [{ $ref: "#/components/schemas/Level" }],
               description:
                 "Nível dado pelo admin; null = ainda não classificado.",
             },

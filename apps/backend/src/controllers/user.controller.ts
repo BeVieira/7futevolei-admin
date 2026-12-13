@@ -123,7 +123,7 @@ export async function updateMyProfile(req: Request, res: Response) {
     },
   });
 
-  res.json(toUserProfile(user));
+  res.json(await toUserProfile(user));
 }
 
 // O próprio usuário sobe a foto do perfil (JPG/PNG/WebP, até 2 MB). Vale
@@ -154,7 +154,7 @@ export async function setMyPhoto(req: Request, res: Response) {
     await deleteReceiptObject(previous.photoUrl);
   }
 
-  res.json(toUserProfile(user));
+  res.json(await toUserProfile(user));
 }
 
 // Tira a foto enviada. Fica sem foto (a inicial do nome); a do Google volta
@@ -174,5 +174,5 @@ export async function removeMyPhoto(_req: Request, res: Response) {
     await deleteReceiptObject(previous.photoUrl);
   }
 
-  res.json(toUserProfile(user));
+  res.json(await toUserProfile(user));
 }

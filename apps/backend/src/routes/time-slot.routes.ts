@@ -394,9 +394,9 @@ timeSlotRouter.get(
  *           schema:
  *             type: object
  *             properties:
- *               classLevel:
- *                 type: string
- *                 enum: [Iniciante, Intermediário, Avançado]
+ *               levelId:
+ *                 type: integer
+ *                 description: Id de um nível ativo (GET /api/levels)
  *     responses:
  *       201:
  *         description: Turma criada

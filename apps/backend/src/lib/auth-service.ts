@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { Prisma, User, UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
+import { LevelDto, levelSelect } from "./levels";
 import { GoogleProfile } from "./google-auth";
 import { decryptEmail, encryptEmail, hashEmail } from "./email-crypto";
 import { decryptPhone, encryptPhone, hashPhone } from "./phone-crypto";
@@ -110,20 +111,23 @@ export type SessionTokens = {
 // `phone` vai sempre mascarado.
 export type UserProfile = Pick<
   User,
-  | "id"
-  | "name"
-  | "photoUrl"
-  | "role"
-  | "preferredSide"
-  | "level"
-  | "mustChangePassword"
+  "id" | "name" | "photoUrl" | "role" | "preferredSide" | "mustChangePassword"
 > & {
+  level: LevelDto | null;
   email: string | null;
   phone: string | null;
   hasPassword: boolean;
 };
 
-export function toUserProfile(user: User): UserProfile {
+// Async só pra buscar o nível (`{ id, name }`) pelo `levelId` da conta.
+export async function toUserProfile(user: User): Promise<UserProfile> {
+  const level =
+    user.levelId === null
+      ? null
+      : await prisma.level.findUnique({
+          where: { id: user.levelId },
+          select: levelSelect.select,
+        });
   const phone = user.phoneEncrypted ? decryptPhone(user.phoneEncrypted) : null;
   return {
     id: user.id,
@@ -133,7 +137,7 @@ export function toUserProfile(user: User): UserProfile {
     photoUrl: user.photoUrl,
     role: user.role,
     preferredSide: user.preferredSide,
-    level: user.level,
+    level,
     mustChangePassword: user.mustChangePassword,
     hasPassword: user.passwordHash !== null,
   };
@@ -378,13 +382,15 @@ export async function changePassword(
 }
 
 // Sem 0/O, 1/I/l: a senha provisória é ditada/lida pelo WhatsApp.
-const TEMP_PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TEMP_PASSWORD_ALPHABET =
+  "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TEMP_PASSWORD_LENGTH = 12;
 
 function generateTempPassword(): string {
   return Array.from(
     { length: TEMP_PASSWORD_LENGTH },
-    () => TEMP_PASSWORD_ALPHABET[crypto.randomInt(TEMP_PASSWORD_ALPHABET.length)],
+    () =>
+      TEMP_PASSWORD_ALPHABET[crypto.randomInt(TEMP_PASSWORD_ALPHABET.length)],
   ).join("");
 }
 
