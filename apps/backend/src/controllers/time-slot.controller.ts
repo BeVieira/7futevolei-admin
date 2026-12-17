@@ -48,6 +48,7 @@ import { PushNotConfiguredError } from "../lib/push-service";
 import {
   addCourtSchema,
   adminEnrollSchema,
+  selfEnrollSchema,
   bulkCreateSchema,
   notifyClassesOpenedSchema,
   updateCourtSchema,
@@ -579,7 +580,17 @@ export async function createEnrollment(req: Request, res: Response) {
     return;
   }
 
-  await respondWithEnrollment(res, id, { userId: res.locals.user.id });
+  const result = selfEnrollSchema.safeParse(req.body ?? {});
+
+  if (!result.success) {
+    res.status(400).json({ error: result.error.flatten() });
+    return;
+  }
+
+  await respondWithEnrollment(res, id, {
+    userId: res.locals.user.id,
+    courtLevelId: result.data.courtLevelId,
+  });
 }
 
 // Admin inscrevendo um usuário cadastrado — mesma regra de turma por nível que o aluno.

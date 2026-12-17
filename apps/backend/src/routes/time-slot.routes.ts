@@ -425,6 +425,16 @@ timeSlotRouter.post("/:id/courts", requireAdmin, asyncHandler(addCourtHandler));
  *         required: true
  *         schema:
  *           type: integer
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               courtLevelId:
+ *                 type: integer
+ *                 description: Nível da turma escolhida (só para nível com canJoinLowerLevels). Sem ele vale a preferência automática.
  *     responses:
  *       201:
  *         description: Inscrito (confirmado ou na lista de espera)
@@ -437,7 +447,7 @@ timeSlotRouter.post("/:id/courts", requireAdmin, asyncHandler(addCourtHandler));
  *       404:
  *         description: Horário não encontrado
  *       409:
- *         description: Já inscrito, sem lado no perfil, ou o horário não tem turma do nível do aluno
+ *         description: Já inscrito, sem lado no perfil, ou o horário não tem a turma pedida (ou nenhuma do nível do aluno)
  */
 timeSlotRouter.post(
   "/:id/enrollments",

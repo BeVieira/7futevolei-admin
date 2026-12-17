@@ -4,10 +4,17 @@ import { AdminEnrollee, MyEnrollmentSummary } from "./types";
 const BASE_URL = `${API_BASE_URL}/time-slots`;
 const ENROLLMENTS_URL = `${API_BASE_URL}/enrollments`;
 
-// Sem corpo: quem se inscreve é o usuário da sessão, no lado do perfil.
-function enrollMeInTimeSlot(timeSlotId: number) {
+// Quem se inscreve é o usuário da sessão, no lado do perfil. O corpo só leva
+// o nível da turma escolhida (quem pode escolher); sem ele, o sistema decide.
+function enrollMeInTimeSlot(timeSlotId: number, courtLevelId?: number) {
   return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments`, {
     method: "POST",
+    ...(courtLevelId === undefined
+      ? {}
+      : {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ courtLevelId }),
+        }),
   }).then(res => handleResponse(res));
 }
 

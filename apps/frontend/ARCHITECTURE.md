@@ -197,6 +197,15 @@ superfície elevada (`Card`, `Modal`), `bg-accent`/`hover:bg-accent-hover`/
 da marca vira token aqui antes de ser usada em qualquer componente — nunca
 um hex literal numa className.
 
+## `PillGlide`
+
+`components/PillGlide.tsx` é o seletor de uma opção entre poucas com a
+pílula que desliza até a opção tocada (segmentos de mesma largura, a pílula
+anda por `translateX`; respeita `prefers-reduced-motion`; `radiogroup` com
+setas do teclado). Hoje o card da tela pública usa pra o aluno com
+`canJoinLowerLevels` escolher a turma (`aulaService.courtLevelsOpenTo` e
+`defaultCourtLevel`).
+
 ## Componentes que embrulham outros componentes: `Modal`
 
 `components/Modal.tsx` é o wrapper genérico (backdrop, botão de fechar,

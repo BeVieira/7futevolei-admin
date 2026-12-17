@@ -258,6 +258,15 @@ O aluno se inscreve no **horário** (não escolhe turma). O sistema decide:
   acontece se o horário não tem turma de nenhum dos níveis que ele usa.
   Quem entrou primeiro fica: um Iniciante que chega depois de um Avançado A
   ter pego a última vaga vai pra espera.
+- **Escolha da turma (aluno com `canJoinLowerLevels`):** no card do horário,
+  acima do botão de participar, um seletor deslizante mostra as turmas do
+  horário em que o nível dele entra (só aparece com mais de uma). Já vem
+  marcada a turma que o sistema escolheria (a 1ª com vaga, do próprio nível
+  pra baixo). A turma marcada é a única tentada: sem vaga nela, a espera é a
+  **fila daquela turma** (não a do Avançado A), e a vaga é dele quando abrir
+  lá. O app manda `courtLevelId` na inscrição; escolher turma fora das que
+  o nível dele usa responde `409`. Sem `courtLevelId` vale a preferência
+  automática. O admin inscrevendo não escolhe (usa a automática).
 - **Sem nível:** a inscrição fica **"aguardando nível"** — não ocupa vaga
   e não está na espera de nenhuma turma. O admin vê a pessoa no card do
   horário, em "Aguardando nível", e dá o nível com um toque: a partir daí

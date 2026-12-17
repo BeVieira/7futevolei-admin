@@ -23,6 +23,11 @@ export const updateTimeSlotSchema = z
     },
   );
 
+// Inscrição do próprio aluno: sem corpo, ou com o nível da turma escolhida.
+export const selfEnrollSchema = z
+  .object({ courtLevelId: levelIdSchema.optional() })
+  .strict();
+
 export const addCourtSchema = z.object({
   levelId: courtLevelIdSchema,
 });

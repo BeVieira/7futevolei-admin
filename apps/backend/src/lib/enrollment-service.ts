@@ -185,18 +185,27 @@ async function findTurmaWithRoom(
 /**
  * Onde entra uma inscrição nova (ou que estava aguardando nível): ver as
  * regras no topo do arquivo. Lança `LevelNotAvailableError` se o horário
- * não tem nenhuma turma em que o nível da pessoa entre.
+ * não tem nenhuma turma em que o nível da pessoa entre. `courtLevelId`: a
+ * pessoa escolheu a turma (um dos níveis de `levelsOpenTo`).
  */
 export async function placeInTurma(
   tx: Prisma.TransactionClient,
   timeSlotId: number,
   side: Side,
   levelId: number | null,
+  courtLevelId?: number,
 ): Promise<TurmaPlacement> {
   if (levelId === null) {
     return { status: "AWAITING_LEVEL", courtId: null, levelId: null };
   }
-  const openTo = levelsOpenTo(await loadLevelRules(tx), levelId);
+  let openTo = levelsOpenTo(await loadLevelRules(tx), levelId);
+  // Quem escolheu a turma (nível com `canJoinLowerLevels`) só tenta aquela e,
+  // sem vaga, espera na fila dela.
+  if (courtLevelId !== undefined) {
+    if (!openTo.includes(courtLevelId)) throw new LevelNotAvailableError();
+    openTo = [courtLevelId];
+    levelId = courtLevelId;
+  }
   const turmas = await tx.court.count({
     where: { timeSlotId, levelId: { in: openTo } },
   });
@@ -432,7 +441,10 @@ async function deleteAndPromoteNext(
 // Quem está sendo inscrito: sempre um usuário com conta (o próprio aluno, ou
 // alguém que o admin escolheu). O lado é o `preferredSide` do perfil
 // (escolhido uma vez). Não existe inscrição sem conta.
-export type Enrollee = { userId: number };
+// `courtLevelId`: o nível da turma que a própria pessoa escolheu (só quem
+// tem `canJoinLowerLevels` tem o que escolher); sem ele, vale a preferência
+// automática de `placeInTurma`.
+export type Enrollee = { userId: number; courtLevelId?: number };
 
 type ResolvedEnrollee = {
   who: { userId: number };
@@ -474,7 +486,13 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
 
       // Na turma do nível, na espera dele, ou aguardando nível — ver
       // `placeInTurma` (horário sem turma do nível lança 409).
-      const placement = await placeInTurma(tx, timeSlotId, side, levelId);
+      const placement = await placeInTurma(
+        tx,
+        timeSlotId,
+        side,
+        levelId,
+        enrollee.courtLevelId,
+      );
 
       const enrollment = await tx.enrollment.create({
         data: { timeSlotId, ...who, side, ...placement },

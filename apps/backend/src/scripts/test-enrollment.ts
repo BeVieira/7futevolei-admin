@@ -236,6 +236,45 @@ async function main() {
     assert.equal(a3After.levelId, inicianteLevel.id);
     console.log("Espera do nível de baixo tem prioridade sobre o A: ok");
 
+    // Escolha da turma: o A escolhe a de baixo mesmo com vaga na dele, e
+    // sem vaga espera na fila da turma escolhida. Quem não pode, é recusado.
+    const escolha = await newSlot("05", [
+      ["Iniciante", 2],
+      ["Avançado A", 2],
+    ]);
+    const pick = (user: { id: number }, courtLevelId?: number) =>
+      enrollInTimeSlot(escolha.id, { userId: user.id, courtLevelId }).then(
+        r => r.enrollment,
+      );
+    const p1 = await pick(
+      await newUser("A escolhe baixo", "Avançado A"),
+      inicianteLevel.id,
+    );
+    assert.equal(p1.courtId, escolha.courts[0].id);
+    const p2 = await pick(
+      await newUser("A escolhe baixo 2", "Avançado A"),
+      inicianteLevel.id,
+    );
+    assert.equal(p2.status, "WAITLISTED");
+    assert.equal(p2.levelId, inicianteLevel.id);
+    const p3 = await pick(
+      await newUser("A escolhe o dele", "Avançado A"),
+      avancadoA.id,
+    );
+    assert.equal(p3.courtId, escolha.courts[1].id);
+    await assert.rejects(
+      pick(await newUser("Ini escolhe A", "Iniciante"), avancadoA.id),
+      LevelNotAvailableError,
+    );
+    await assert.rejects(
+      pick(
+        await newUser("A escolhe B", "Avançado A"),
+        levelOf("Avançado B").id,
+      ),
+      LevelNotAvailableError,
+    );
+    console.log("Escolha da turma pelo A: ok");
+
     // Aguardando nível, depois classificado como A: entra na turma de baixo.
     const soInterm = await newSlot("04", [["Intermediário", 2]]);
     const semNivel = await newUser("Sem nivel", null);

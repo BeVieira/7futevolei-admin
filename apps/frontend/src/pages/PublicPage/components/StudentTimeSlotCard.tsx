@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CourtLineups } from "./CourtLineups";
 import { PushNotificationsInvite } from "./PushNotificationsInvite";
 import { WaitlistModal } from "./WaitlistModal";
-import { Button, ClassSessionCard } from "@components";
+import { Button, ClassSessionCard, PillGlide } from "@components";
 import { PeopleIcon } from "@assets";
 import {
   Me,
@@ -45,6 +45,8 @@ export function StudentTimeSlotCard({
   const [acceptsLockCommitment, setAcceptsLockCommitment] = useState(false);
   // Convite de notificações: só no card da inscrição que acabou de dar certo.
   const [showPushInvite, setShowPushInvite] = useState(false);
+  // Turma escolhida (nível da turma) por quem tem mais de uma opção.
+  const [chosenLevelId, setChosenLevelId] = useState<number | null>(null);
 
   useEffect(() => {
     if (focused) {
@@ -58,9 +60,27 @@ export function StudentTimeSlotCard({
   // O usuário sempre entra no lado do perfil — é a lotação desse lado nas
   // turmas do nível dele que decide se a inscrição vira lista de espera.
   const mySide = me?.preferredSide ?? null;
+  // Nível com `canJoinLowerLevels` (Avançado A): escolhe em qual turma se
+  // inscreve, entre as do horário em que o nível dele entra. Com uma só
+  // opção não há o que escolher e o sistema decide.
+  const courtOptions = aulaService.courtLevelsOpenTo(
+    timeSlot.courts,
+    me?.level ?? null,
+  );
+  const canChooseCourt =
+    me?.level?.canJoinLowerLevels === true && courtOptions.length > 1;
+  const chosenCourtLevel = canChooseCourt
+    ? (courtOptions.find(level => level.id === chosenLevelId) ??
+      aulaService.defaultCourtLevel(timeSlot, mySide, me?.level ?? null))
+    : null;
   const mySideFull =
     mySide !== null &&
-    aulaService.isSideFullForLevel(timeSlot, mySide, me?.level ?? null);
+    aulaService.isSideFullForLevel(
+      timeSlot,
+      mySide,
+      me?.level ?? null,
+      chosenCourtLevel,
+    );
   // Logado com nível: só entra em horário com turma do nível dele (o backend
   // confere de novo).
   const levelBlocked =
@@ -88,7 +108,7 @@ export function StudentTimeSlotCard({
   }
 
   function enroll() {
-    enrollMutation.mutate(undefined, {
+    enrollMutation.mutate(chosenCourtLevel?.id, {
       onSuccess: () => {
         setShowPushInvite(true);
         closeForm();
@@ -138,6 +158,21 @@ export function StudentTimeSlotCard({
   }
 
   const submitting = enrollMutation.isPending || cancelMutation.isPending;
+  const courtPicker = chosenCourtLevel && (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-xs font-medium text-ink">Em qual turma você entra?</p>
+      <PillGlide
+        label="Turma"
+        options={courtOptions.map(level => ({
+          key: String(level.id),
+          label: level.name,
+        }))}
+        value={String(chosenCourtLevel.id)}
+        onChange={key => setChosenLevelId(Number(key))}
+        disabled={submitting}
+      />
+    </div>
+  );
   const actionError = enrollMutation.error ?? cancelMutation.error;
   const enrolled = myEnrollment
     ? {
@@ -265,10 +300,12 @@ export function StudentTimeSlotCard({
           </p>
         ) : showForm && me && mySide ? (
           <form onSubmit={handleSubmitForm} className="flex flex-col gap-3">
+            {courtPicker}
             <p className="text-sm text-muted">
               Inscrevendo{" "}
-              <span className="font-medium text-ink">{me.name}</span> no lado{" "}
-              {enrollmentService.sideLabel(mySide).toLowerCase()}
+              <span className="font-medium text-ink">{me.name}</span>
+              {chosenCourtLevel ? ` na turma ${chosenCourtLevel.name}` : ""} no
+              lado {enrollmentService.sideLabel(mySide).toLowerCase()}
               {mySideFull ? " (lista de espera)" : ""}
             </p>
             {timeSlot.isLocked && (
@@ -305,6 +342,7 @@ export function StudentTimeSlotCard({
           </form>
         ) : (
           <div className="flex flex-col gap-1.5">
+            {courtPicker}
             <Button onClick={participate} disabled={submitting}>
               {!me
                 ? "Entrar para participar"
@@ -322,7 +360,7 @@ export function StudentTimeSlotCard({
             {mySide && (
               <p className="text-xs text-muted">
                 {me?.level
-                  ? `Você entra na turma ${me.level.name}, no lado ${enrollmentService.sideLabel(mySide).toLowerCase()} — dá pra trocar o lado no perfil.`
+                  ? `Você entra na turma ${(chosenCourtLevel ?? me.level).name}, no lado ${enrollmentService.sideLabel(mySide).toLowerCase()} — dá pra trocar o lado no perfil.`
                   : `Você ainda não tem nível: a inscrição fica aguardando o professor definir. Lado ${enrollmentService.sideLabel(mySide).toLowerCase()} (dá pra trocar no perfil).`}
               </p>
             )}

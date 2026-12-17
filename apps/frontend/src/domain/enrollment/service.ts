@@ -6,8 +6,8 @@ import {
   Side,
 } from "./types";
 
-function enrollMeInTimeSlot(timeSlotId: number) {
-  return enrollmentApi.enrollMeInTimeSlot(timeSlotId);
+function enrollMeInTimeSlot(timeSlotId: number, courtLevelId?: number) {
+  return enrollmentApi.enrollMeInTimeSlot(timeSlotId, courtLevelId);
 }
 
 function cancelMyEnrollmentInTimeSlot(timeSlotId: number) {

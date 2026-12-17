@@ -3,9 +3,9 @@ import { enrollmentService } from "@domain/enrollment/service";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-async function enrollStudent(timeSlotId: number) {
+async function enrollStudent(timeSlotId: number, courtLevelId?: number) {
   try {
-    await enrollmentService.enrollMeInTimeSlot(timeSlotId);
+    await enrollmentService.enrollMeInTimeSlot(timeSlotId, courtLevelId);
   } catch (err) {
     throw toActionError(err, "Erro ao inscrever");
   }
@@ -18,7 +18,9 @@ async function enrollStudent(timeSlotId: number) {
 export function useEnrollStudent(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => enrollStudent(timeSlotId),
+    // `courtLevelId`: a turma escolhida (só quem tem mais de uma opção).
+    mutationFn: (courtLevelId?: number) =>
+      enrollStudent(timeSlotId, courtLevelId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
       queryClient.invalidateQueries({

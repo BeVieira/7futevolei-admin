@@ -11,6 +11,7 @@ export { CollapsibleSectionHeader } from "./CollapsibleSectionHeader";
 export { Layout } from "./Layout";
 export { Modal } from "./Modal";
 export { PasswordInput } from "./PasswordInput";
+export { PillGlide } from "./PillGlide";
 export { PushInstallInstructions } from "./PushInstallInstructions";
 export { PushNotificationsControl } from "./PushNotificationsControl";
 export { RequireAdmin } from "./RequireAdmin";

@@ -94,6 +94,48 @@ function hasCourtForLevel(
   );
 }
 
+// Níveis de turma do horário em que o aluno entra, do mais fraco pro mais
+// forte. Só quem tem mais de um (nível com `canJoinLowerLevels`) escolhe.
+function courtLevelsOpenTo(
+  courts: { classLevel: Level }[],
+  studentLevel: Level | null,
+): Level[] {
+  const byId = new Map<number, Level>();
+  for (const court of courts) {
+    if (levelService.canUseCourtOfLevel(studentLevel, court.classLevel)) {
+      byId.set(court.classLevel.id, court.classLevel);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.position - b.position);
+}
+
+// A turma que já vem marcada na escolha: a que o sistema escolheria (a
+// primeira com vaga no lado, do próprio nível pra baixo); sem vaga em
+// nenhuma, a do próprio nível, ou a mais forte que ele usa.
+function defaultCourtLevel(
+  slot: TimeSlotSummary,
+  side: "LEFT" | "RIGHT" | null,
+  studentLevel: Level | null,
+): Level | null {
+  const options = courtLevelsOpenTo(slot.lineups, studentLevel);
+  if (studentLevel === null || options.length === 0) return null;
+  if (side !== null) {
+    const preferred = [...options].sort(
+      (a, b) =>
+        levelService.courtPreference(studentLevel, a) -
+        levelService.courtPreference(studentLevel, b),
+    );
+    const withRoom = preferred.find(
+      level => !isSideFullForLevel(slot, side, studentLevel, level),
+    );
+    if (withRoom) return withRoom;
+  }
+  return (
+    options.find(level => levelService.isSameLevel(level, studentLevel)) ??
+    options[options.length - 1]
+  );
+}
+
 // Nome de cada turma do horário, por id: o nível. Pro aluno a turma é o
 // nível — "quadra" é do admin. Duas turmas do mesmo nível levam o mesmo nome.
 function turmaLabelsOf(
@@ -164,10 +206,19 @@ function isSideFullForLevel(
   slot: TimeSlotSummary,
   side: "LEFT" | "RIGHT",
   level: Level | null,
+  // Turma escolhida: só as dela contam, e a espera é a da turma.
+  courtLevel: Level | null = null,
 ): boolean {
+  const lineups = slot.lineups
+    .filter(
+      lineup =>
+        courtLevel === null ||
+        levelService.isSameLevel(lineup.classLevel, courtLevel),
+    )
+    .map(lineup => ({ ...lineup, id: lineup.courtId }));
   const placement = placeInTurma(
-    slot.lineups.map(lineup => ({ ...lineup, id: lineup.courtId })),
-    level,
+    lineups,
+    courtLevel ?? level,
     lineup => (side === "LEFT" ? lineup.left : lineup.right).length,
   );
   return placement.status === "WAITLISTED";
@@ -558,6 +609,8 @@ export const aulaService = {
   getOpeningNotificationToday,
   notifyClassesOpened,
   hasCourtForLevel,
+  courtLevelsOpenTo,
+  defaultCourtLevel,
   turmaLabelsOf,
   describeTurmas,
   sortLineupsByLevel,

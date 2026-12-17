@@ -402,6 +402,10 @@ erro) recebe o `{ id, name }`. Em `enrollment-service.ts`:
   **da pessoa**; sem turma em nenhum desses níveis →
   `LevelNotAvailableError` (409). Usado na inscrição e ao classificar quem
   aguardava.
+- `placeInTurma` aceita `courtLevelId` (turma escolhida pelo aluno, vindo de
+  `POST /time-slots/:id/enrollments` com `{ courtLevelId }` opcional,
+  `selfEnrollSchema`): precisa estar em `levelsOpenTo`, só as turmas dele são
+  tentadas e a espera fica no nível da turma escolhida.
 - `promoteWaitlist(tx, timeSlotId, levelId, side)` sobe a espera de um
   lado, o mais antigo primeiro, enquanto houver vaga nas turmas do nível:
   primeiro quem espera no próprio nível e, só com essa fila vazia, quem
