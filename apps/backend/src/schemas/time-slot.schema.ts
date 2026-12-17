@@ -53,6 +53,16 @@ export const adminEnrollSchema = z
   .object({ userId: z.number().int().positive() })
   .strict();
 
+// Inscrição avulsa do admin: como `adminEnrollSchema`, mais a turma (nível)
+// que ele escolheu pra quem tem mais de uma opção. Sem ela, vale a turma do
+// próprio nível da pessoa.
+export const adminSingleEnrollSchema = z
+  .object({
+    userId: z.number().int().positive(),
+    courtLevelId: levelIdSchema.optional(),
+  })
+  .strict();
+
 // Postar o rascunho de um dia: cada horário tem suas turmas (cada uma de um
 // nível) e as inscrições que o admin montou no rascunho, na ordem em que entram (a
 // ordem decide confirmado × espera e a fila FIFO). O limite de inscritos só

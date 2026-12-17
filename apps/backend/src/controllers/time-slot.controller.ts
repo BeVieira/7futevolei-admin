@@ -47,7 +47,7 @@ import {
 import { PushNotConfiguredError } from "../lib/push-service";
 import {
   addCourtSchema,
-  adminEnrollSchema,
+  adminSingleEnrollSchema,
   selfEnrollSchema,
   bulkCreateSchema,
   notifyClassesOpenedSchema,
@@ -602,14 +602,14 @@ export async function adminCreateEnrollment(req: Request, res: Response) {
     return;
   }
 
-  const result = adminEnrollSchema.safeParse(req.body);
+  const result = adminSingleEnrollSchema.safeParse(req.body);
 
   if (!result.success) {
     res.status(400).json({ error: result.error.flatten() });
     return;
   }
 
-  await respondWithEnrollment(res, id, result.data);
+  await respondWithEnrollment(res, id, { ...result.data, ownLevelOnly: true });
 }
 
 export async function removeEnrollment(req: Request, res: Response) {

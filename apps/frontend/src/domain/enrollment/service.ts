@@ -1,6 +1,6 @@
 import { enrollmentApi } from "./api";
 import {
-  AdminEnrollee,
+  AdminEnrollRequest,
   EnrollmentStatus,
   MyEnrollmentSummary,
   Side,
@@ -14,7 +14,10 @@ function cancelMyEnrollmentInTimeSlot(timeSlotId: number) {
   return enrollmentApi.cancelMyEnrollmentInTimeSlot(timeSlotId);
 }
 
-function adminEnrollInTimeSlot(timeSlotId: number, enrollee: AdminEnrollee) {
+function adminEnrollInTimeSlot(
+  timeSlotId: number,
+  enrollee: AdminEnrollRequest,
+) {
   return enrollmentApi.adminEnrollInTimeSlot(timeSlotId, enrollee);
 }
 

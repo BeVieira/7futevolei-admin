@@ -108,10 +108,14 @@ function TimeSlotContent({ timeSlotId }: { timeSlotId: number }) {
       {addingStudent ? (
         <div className="sm:max-w-md">
           <AdminEnrollForm
-            onSubmit={({ enrollee }) =>
-              enrollMutation.mutate(enrollee, { onSuccess: closeEnrollForm })
+            onSubmit={({ enrollee, courtLevelId }) =>
+              enrollMutation.mutate(
+                { ...enrollee, courtLevelId },
+                { onSuccess: closeEnrollForm },
+              )
             }
             onClose={closeEnrollForm}
+            courts={detail.courts}
             isPending={enrollMutation.isPending}
             error={enrollMutation.error?.message}
           />

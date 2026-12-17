@@ -1,10 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Avatar, Button } from "@components";
+import { Avatar, Button, PillGlide } from "@components";
 import {
   AdminEnrollee,
+  Level,
   Side,
   Student,
+  aulaService,
   enrollmentService,
+  levelService,
   userService,
   useCreateGuest,
   useGetLevels,
@@ -16,6 +19,8 @@ import {
 export type AdminEnrollChoice = {
   enrollee: AdminEnrollee;
   student: Student | null;
+  // A turma (nível) escolhida no seletor; só vem quando havia o que escolher.
+  courtLevelId?: number;
 };
 
 type Props = {
@@ -24,6 +29,10 @@ type Props = {
   // também é com quem usa.
   onSubmit: (choice: AdminEnrollChoice) => void;
   onClose: () => void;
+  // Turmas do horário. Com elas, quem tem `canJoinLowerLevels` e mais de uma
+  // turma onde entrar escolhe em qual entra (só no horário postado: o
+  // rascunho sempre põe na turma do próprio nível).
+  courts?: { classLevel: Level }[];
   isPending?: boolean;
   error?: string | null;
 };
@@ -40,6 +49,7 @@ const SIDES: Side[] = ["LEFT", "RIGHT"];
 export function AdminEnrollForm({
   onSubmit,
   onClose,
+  courts,
   isPending = false,
   error = null,
 }: Props) {
@@ -50,6 +60,9 @@ export function AdminEnrollForm({
   const [guestName, setGuestName] = useState("");
   const [guestSide, setGuestSide] = useState<Side | "">("");
   const [guestLevelId, setGuestLevelId] = useState<number | null>(null);
+  const [chosenCourtLevelId, setChosenCourtLevelId] = useState<number | null>(
+    null,
+  );
   const { data: levels = [] } = useGetLevels();
   const createGuestMutation = useCreateGuest();
 
@@ -71,6 +84,20 @@ export function AdminEnrollForm({
   // Conta sem lado no perfil não dá pra inscrever.
   const enrollee: AdminEnrollee | null =
     selected && selected.side ? { userId: selected.id } : null;
+
+  // Quem pode escolher a turma: nível com `canJoinLowerLevels` e mais de uma
+  // turma do horário onde entra. A marcada de início é a do próprio nível
+  // (a que o backend usa quando o admin não escolhe).
+  const courtOptions =
+    courts && selected?.level?.canJoinLowerLevels
+      ? aulaService.courtLevelsOpenTo(courts, selected.level)
+      : [];
+  const courtChoice =
+    selected?.level && courtOptions.length > 1
+      ? (courtOptions.find(level => level.id === chosenCourtLevelId) ??
+        courtOptions.find(level => level.id === selected.level?.id) ??
+        courtOptions[courtOptions.length - 1])
+      : null;
 
   const canCreateGuest =
     userService.isValidName(guestName) &&
@@ -102,7 +129,11 @@ export function AdminEnrollForm({
       return;
     }
     if (!enrollee) return;
-    onSubmit({ enrollee, student: selected });
+    onSubmit({
+      enrollee,
+      student: selected,
+      ...(courtChoice ? { courtLevelId: courtChoice.id } : {}),
+    });
   }
 
   return (
@@ -137,7 +168,10 @@ export function AdminEnrollForm({
           </span>
           <button
             type="button"
-            onClick={() => setSelected(null)}
+            onClick={() => {
+              setSelected(null);
+              setChosenCourtLevelId(null);
+            }}
             className="text-action shrink-0 text-ink"
           >
             Trocar
@@ -274,6 +308,25 @@ export function AdminEnrollForm({
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {selected && courtChoice && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-medium text-ink">
+            Em qual turma {selected.name} entra?
+          </p>
+          <PillGlide
+            label="Turma"
+            options={courtOptions.map(level => ({
+              key: String(level.id),
+              label: level.name,
+              shortLabel: levelService.shortLevelName(level),
+            }))}
+            value={String(courtChoice.id)}
+            onChange={key => setChosenCourtLevelId(Number(key))}
+            disabled={isPending}
+          />
         </div>
       )}
 

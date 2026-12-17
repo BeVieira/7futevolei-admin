@@ -1,5 +1,5 @@
 import { API_BASE_URL, apiFetch, handleResponse } from "@utils";
-import { AdminEnrollee, MyEnrollmentSummary } from "./types";
+import { AdminEnrollRequest, MyEnrollmentSummary } from "./types";
 
 const BASE_URL = `${API_BASE_URL}/time-slots`;
 const ENROLLMENTS_URL = `${API_BASE_URL}/enrollments`;
@@ -24,7 +24,10 @@ function cancelMyEnrollmentInTimeSlot(timeSlotId: number) {
   }).then(res => handleResponse(res));
 }
 
-function adminEnrollInTimeSlot(timeSlotId: number, enrollee: AdminEnrollee) {
+function adminEnrollInTimeSlot(
+  timeSlotId: number,
+  enrollee: AdminEnrollRequest,
+) {
   return apiFetch(`${BASE_URL}/${timeSlotId}/enrollments/admin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

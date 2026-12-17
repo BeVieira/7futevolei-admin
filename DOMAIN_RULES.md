@@ -211,7 +211,12 @@ Intermediário e Avançado B. Vale pra qualquer nível com a marca
 `canJoinLowerLevels` na tabela `Level` (só o Avançado A hoje; ligar ou
 desligar é um UPDATE na linha). A marca vale pros níveis de `position`
 menor; o Intermediário, por exemplo, continua só na turma dele. Ver a ordem
-de preferência em "Turmas e inscrição".
+de preferência em "Turmas e inscrição". **Quando é o admin quem inscreve**,
+a pessoa entra na turma do próprio nível, ou na fila dela se estiver cheia,
+nunca na primeira turma de baixo com vaga. Na inscrição avulsa o admin vê o
+mesmo seletor deslizante do aluno e pode escolher outra turma em que o nível
+entra; no rascunho do dia é sempre a do próprio nível. O aluno que se
+inscreve sozinho escolhe a turma pelo seletor.
 
 Todo aluno tem um nível **dado pelo admin**, ou ainda não tem ("sem nível"). O nível fica na conta: o
 admin classifica **uma vez** e vale pras próximas aulas. O aluno vê o

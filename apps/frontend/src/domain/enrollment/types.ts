@@ -31,6 +31,10 @@ export type AdminEnrollmentSummary = EnrollmentSummary & {
 // perfil dele).
 export type AdminEnrollee = { userId: number };
 
+// Inscrição avulsa do admin: além de quem, a turma (nível) que ele escolheu
+// pra quem tem mais de uma opção. Sem ela, entra na turma do próprio nível.
+export type AdminEnrollRequest = AdminEnrollee & { courtLevelId?: number };
+
 export type MyEnrollmentSummary = {
   enrollment: {
     id: number;

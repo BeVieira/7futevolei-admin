@@ -1,11 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import {
-  levelSelect,
-  levelsOpenTo,
-  loadLevelRules,
-  requireActiveLevel,
-} from "./levels";
+import { levelSelect, requireActiveLevel } from "./levels";
 import {
   AlreadyEnrolledError,
   LevelNotAvailableError,
@@ -146,7 +141,6 @@ export async function createTimeSlotsWithEnrollees(
       }
     }
 
-    const levelRules = await loadLevelRules(tx);
     const baseTime = Date.now();
     let sequence = 0;
     const createdIds: number[] = [];
@@ -191,12 +185,9 @@ export async function createTimeSlotsWithEnrollees(
             levelId: null,
           };
         } else {
-          // Turmas em que o nível entra, na ordem de preferência: o nível
-          // dele primeiro, depois (se pode) os mais fracos.
-          const openTo = levelsOpenTo(levelRules, levelId);
-          const turmas = openTo.flatMap(id =>
-            timeSlot.courts.filter(c => c.levelId === id),
-          );
+          // O admin coloca a pessoa na turma do nível dela (ou na fila
+          // dela), mesmo que o nível entre em turmas de baixo.
+          const turmas = timeSlot.courts.filter(c => c.levelId === levelId);
           if (turmas.length === 0) {
             const levelName = user.level?.name;
             throw new LevelNotAvailableError(

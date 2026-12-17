@@ -26,7 +26,8 @@ import {
 //   `canJoinLowerLevels` (Avançado A) também entra nas turmas dos níveis
 //   mais fracos (`levelsOpenTo`): tenta a do próprio nível primeiro, depois
 //   as de baixo; sem vaga em nenhuma, espera no próprio nível e sobe quando
-//   abrir vaga numa turma de baixo cuja espera esteja vazia;
+//   abrir vaga numa turma de baixo cuja espera esteja vazia. Quando é o
+//   admin quem inscreve, vale só a turma do próprio nível (e a fila dela);
 // - sem nível: "aguardando nível" — não ocupa vaga até o admin classificar
 //   a pessoa; aí entra na turma (ou na espera) como qualquer inscrição.
 // `Enrollment.levelId` é o nível da **turma** em que a pessoa está confirmada
@@ -444,7 +445,13 @@ async function deleteAndPromoteNext(
 // `courtLevelId`: o nível da turma que a própria pessoa escolheu (só quem
 // tem `canJoinLowerLevels` tem o que escolher); sem ele, vale a preferência
 // automática de `placeInTurma`.
-export type Enrollee = { userId: number; courtLevelId?: number };
+// `ownLevelOnly`: inscrição feita pelo admin. A pessoa entra na turma do
+// próprio nível (ou na fila dela), nunca na 1ª turma de baixo com vaga.
+export type Enrollee = {
+  userId: number;
+  courtLevelId?: number;
+  ownLevelOnly?: boolean;
+};
 
 type ResolvedEnrollee = {
   who: { userId: number };
@@ -491,7 +498,8 @@ export async function enrollInTimeSlot(timeSlotId: number, enrollee: Enrollee) {
         timeSlotId,
         side,
         levelId,
-        enrollee.courtLevelId,
+        enrollee.courtLevelId ??
+          (enrollee.ownLevelOnly && levelId !== null ? levelId : undefined),
       );
 
       const enrollment = await tx.enrollment.create({

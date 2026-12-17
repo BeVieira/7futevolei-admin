@@ -377,6 +377,12 @@ const options: swaggerJsdoc.Options = {
           required: ["userId"],
           properties: {
             userId: { type: "integer", example: 1 },
+            courtLevelId: {
+              type: "integer",
+              description:
+                "Só na inscrição avulsa: nível da turma escolhida (um em que o nível da pessoa entra). Sem ele, a pessoa entra na turma do próprio nível.",
+              example: 4,
+            },
           },
         },
         Student: {

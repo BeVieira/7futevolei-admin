@@ -1,10 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { enrollmentService } from "@domain/enrollment/service";
-import { AdminEnrollee } from "@domain/enrollment/types";
+import { AdminEnrollRequest } from "@domain/enrollment/types";
 import { queryKeys } from "@domain/queryKeys";
 import { toActionError } from "@utils";
 
-async function adminEnrollStudent(timeSlotId: number, enrollee: AdminEnrollee) {
+async function adminEnrollStudent(
+  timeSlotId: number,
+  enrollee: AdminEnrollRequest,
+) {
   try {
     await enrollmentService.adminEnrollInTimeSlot(timeSlotId, enrollee);
   } catch (err) {
@@ -17,7 +20,7 @@ async function adminEnrollStudent(timeSlotId: number, enrollee: AdminEnrollee) {
 export function useAdminEnrollStudent(timeSlotId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (enrollee: AdminEnrollee) =>
+    mutationFn: (enrollee: AdminEnrollRequest) =>
       adminEnrollStudent(timeSlotId, enrollee),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.timeSlots.all });
