@@ -31,6 +31,28 @@ function courtPreference(student: Level, courtLevel: Level): number {
     : -courtLevel.position;
 }
 
+// Palavras de nível que a gente abrevia (pra caber num botão estreito).
+const WORD_ABBREVIATIONS: Record<string, string> = {
+  iniciante: "Inic.",
+  intermediário: "Interm.",
+  avançado: "Avanç.",
+};
+
+// Nome curto pro celular: "Avançado B" vira "Avanç. B". Palavra conhecida
+// usa a abreviação acima; outra palavra longa (nível novo, renomeado) é
+// cortada em 5 letras com ponto; o resto (letras soltas como "A" e "B")
+// fica como está.
+function shortLevelName(level: Level): string {
+  return level.name
+    .split(" ")
+    .map(
+      word =>
+        WORD_ABBREVIATIONS[word.toLowerCase()] ??
+        (word.length > 8 ? `${word.slice(0, 5)}.` : word),
+    )
+    .join(" ");
+}
+
 // Posição do nível na lista da API (do mais fraco pro mais forte). Nível que
 // não está na lista (aposentado) vai pro fim.
 function levelRank(levels: Level[], level: Level): number {
@@ -48,6 +70,7 @@ export const levelService = {
   isSameLevel,
   canUseCourtOfLevel,
   courtPreference,
+  shortLevelName,
   levelRank,
   findLevelById,
 };

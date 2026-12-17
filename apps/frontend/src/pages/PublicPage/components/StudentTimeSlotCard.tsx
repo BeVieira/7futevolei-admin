@@ -10,6 +10,7 @@ import {
   MyEnrollmentSummary,
   TimeSlotSummary,
   aulaService,
+  levelService,
   enrollmentService,
   useCancelMyEnrollment,
   useEnrollStudent,
@@ -166,6 +167,7 @@ export function StudentTimeSlotCard({
         options={courtOptions.map(level => ({
           key: String(level.id),
           label: level.name,
+          shortLabel: levelService.shortLevelName(level),
         }))}
         value={String(chosenCourtLevel.id)}
         onChange={key => setChosenLevelId(Number(key))}

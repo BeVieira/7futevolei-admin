@@ -285,7 +285,7 @@ src/domain/
 
   level/                # níveis de aula (`Level = { id, name, position, canJoinLowerLevels }`), vindos de GET /levels
     types.ts               # `Level`
-    service.ts             # + puras: `isSameLevel` (compara por id), `canUseCourtOfLevel`/`courtPreference` (em quais turmas o nível entra; mesma regra do backend), `levelRank` (ordem na lista), `findLevelById`
+    service.ts             # + puras: `isSameLevel` (compara por id), `shortLevelName` (nome curto pro celular), `canUseCourtOfLevel`/`courtPreference` (em quais turmas o nível entra; mesma regra do backend), `levelRank` (ordem na lista), `findLevelById`
     useCases/
       getLevels.ts           # useGetLevels — a única fonte da lista de níveis (seletores, filtros, ordem); nunca uma lista fixa no código
 

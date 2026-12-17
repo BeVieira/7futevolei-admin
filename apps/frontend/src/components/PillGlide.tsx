@@ -1,6 +1,7 @@
 import { KeyboardEvent, useRef } from "react";
 
-type Option = { key: string; label: string };
+// `shortLabel`: texto no lugar do `label` em tela estreita (celular).
+type Option = { key: string; label: string; shortLabel?: string };
 
 type Props = {
   options: Option[];
@@ -77,7 +78,19 @@ export function PillGlide({
               selected ? "text-white" : "text-muted hover:text-ink"
             }`}
           >
-            {option.label}
+            {option.shortLabel ? (
+              <>
+                <span className="sm:hidden" aria-hidden>
+                  {option.shortLabel}
+                </span>
+                <span className="hidden sm:inline" aria-hidden>
+                  {option.label}
+                </span>
+                <span className="sr-only">{option.label}</span>
+              </>
+            ) : (
+              option.label
+            )}
           </button>
         );
       })}
