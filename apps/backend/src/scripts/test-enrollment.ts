@@ -38,6 +38,27 @@ async function main() {
   });
   const [intermediario] = timeSlot.courts;
   const userIds: number[] = [];
+  const extraSlotIds: number[] = [];
+
+  // Horário extra de teste (dia próprio, pra não bater no índice único).
+  async function newSlot(day: string, courts: [string, number][]) {
+    const slot = await prisma.timeSlot.create({
+      data: {
+        date: new Date(`2099-01-${day}T00:00:00.000Z`),
+        startTime: "09:00",
+        endTime: "10:00",
+        courts: {
+          create: courts.map(([name, capacity]) => ({
+            levelId: levelOf(name).id,
+            capacity,
+          })),
+        },
+      },
+      include: { courts: { orderBy: { id: "asc" } } },
+    });
+    extraSlotIds.push(slot.id);
+    return slot;
+  }
 
   async function newUser(name: string, level: string | null) {
     const key = `test-enrollment-${userIds.length}-${Date.now()}`;
@@ -79,8 +100,8 @@ async function main() {
     );
     console.log("Sem turma do nível: ok");
 
-    // Sem nível: aguardando, não ocupa vaga. Classificado como Avançado A
-    // (sem turma Avançado A ainda) continua aguardando; turma Avançado A nova
+    // Sem nível: aguardando, não ocupa vaga. Classificado como Avançado B
+    // (sem turma Avançado B ainda) continua aguardando; turma Avançado B nova
     // → entra nela.
     const novatoUser = await newUser("Novato", null);
     const { enrollment: novato } = await enrollInTimeSlot(timeSlot.id, {
@@ -90,12 +111,12 @@ async function main() {
     await inSerializableTransaction(async tx => {
       await tx.user.update({
         where: { id: novatoUser.id },
-        data: { levelId: levelOf("Avançado A").id },
+        data: { levelId: levelOf("Avançado B").id },
       });
       await routeAwaitingEnrollments(
         tx,
         { userId: novatoUser.id },
-        levelOf("Avançado A"),
+        levelOf("Avançado B"),
       );
     });
     assert.equal(
@@ -105,7 +126,7 @@ async function main() {
     );
     const avancado = await addCourtToTimeSlot(
       timeSlot.id,
-      levelOf("Avançado A").id,
+      levelOf("Avançado B").id,
     );
     const novatoDepois = await prisma.enrollment.findUniqueOrThrow({
       where: { id: novato.id },
@@ -149,7 +170,92 @@ async function main() {
     // Cancelamento pelo próprio aluno.
     await cancelEnrollment(timeSlot.id, { userId: novatoUser.id });
     console.log("Cancelamento do aluno: ok");
+
+    // --- Avançado A entra em turma de nível mais fraco ---
+    const enrollAs = async (slotId: number, user: { id: number }) =>
+      (await enrollInTimeSlot(slotId, { userId: user.id })).enrollment;
+    const inicianteLevel = levelOf("Iniciante");
+    const avancadoA = levelOf("Avançado A");
+    assert.equal(avancadoA.canJoinLowerLevels, true);
+    assert.equal(levelOf("Avançado B").canJoinLowerLevels, false);
+
+    // Horário só com turma de Iniciante: o A entra; Intermediário e B não.
+    const soIniciante = await newSlot("02", [["Iniciante", 2]]);
+    const a0 = await newUser("A zero", "Avançado A");
+    const a0Enrollment = await enrollAs(soIniciante.id, a0);
+    assert.equal(a0Enrollment.status, "CONFIRMED");
+    assert.equal(a0Enrollment.courtId, soIniciante.courts[0].id);
+    assert.equal(a0Enrollment.levelId, inicianteLevel.id);
+    for (const name of ["Intermediário", "Avançado B"]) {
+      await assert.rejects(
+        enrollAs(soIniciante.id, await newUser(`${name} fora`, name)),
+        LevelNotAvailableError,
+      );
+    }
+    console.log("A entra na turma de baixo; Intermediário e B não: ok");
+
+    // Turmas Iniciante e A (1 vaga por lado): o A prefere a do próprio nível,
+    // depois a de baixo, depois espera no próprio nível.
+    const iniEA = await newSlot("03", [
+      ["Iniciante", 2],
+      ["Avançado A", 2],
+    ]);
+    const [iniCourt, aCourt] = iniEA.courts;
+    const a1 = await enrollAs(iniEA.id, await newUser("A um", "Avançado A"));
+    assert.equal(a1.courtId, aCourt.id);
+    assert.equal(a1.levelId, avancadoA.id);
+    const a2User = await newUser("A dois", "Avançado A");
+    const a2 = await enrollAs(iniEA.id, a2User);
+    assert.equal(a2.courtId, iniCourt.id);
+    assert.equal(a2.levelId, inicianteLevel.id);
+    const a3User = await newUser("A tres", "Avançado A");
+    const a3 = await enrollAs(iniEA.id, a3User);
+    assert.equal(a3.status, "WAITLISTED");
+    assert.equal(a3.levelId, avancadoA.id);
+    const ini1User = await newUser("Ini um", "Iniciante");
+    const ini1 = await enrollAs(iniEA.id, ini1User);
+    assert.equal(ini1.status, "WAITLISTED");
+    assert.equal(ini1.levelId, inicianteLevel.id);
+    console.log(
+      "Preferência pelo próprio nível, depois baixo, depois espera: ok",
+    );
+
+    // Vaga na turma de Iniciante: sobe o Iniciante da espera, não o A.
+    await cancelEnrollment(iniEA.id, { userId: a2User.id });
+    const statusOf = async (userId: number) =>
+      prisma.enrollment.findFirstOrThrow({
+        where: { timeSlotId: iniEA.id, userId },
+      });
+    assert.equal((await statusOf(ini1User.id)).status, "CONFIRMED");
+    assert.equal((await statusOf(a3User.id)).status, "WAITLISTED");
+    // Outra vaga: sem espera de Iniciante, o A sobe pra turma de baixo.
+    await cancelEnrollment(iniEA.id, { userId: ini1User.id });
+    const a3After = await statusOf(a3User.id);
+    assert.equal(a3After.status, "CONFIRMED");
+    assert.equal(a3After.courtId, iniCourt.id);
+    assert.equal(a3After.levelId, inicianteLevel.id);
+    console.log("Espera do nível de baixo tem prioridade sobre o A: ok");
+
+    // Aguardando nível, depois classificado como A: entra na turma de baixo.
+    const soInterm = await newSlot("04", [["Intermediário", 2]]);
+    const semNivel = await newUser("Sem nivel", null);
+    const waiting = await enrollAs(soInterm.id, semNivel);
+    assert.equal(waiting.status, "AWAITING_LEVEL");
+    await prisma.user.update({
+      where: { id: semNivel.id },
+      data: { levelId: avancadoA.id },
+    });
+    await inSerializableTransaction(tx =>
+      routeAwaitingEnrollments(tx, { userId: semNivel.id }, avancadoA),
+    );
+    const routed = await prisma.enrollment.findFirstOrThrow({
+      where: { timeSlotId: soInterm.id, userId: semNivel.id },
+    });
+    assert.equal(routed.status, "CONFIRMED");
+    assert.equal(routed.levelId, levelOf("Intermediário").id);
+    console.log("Aguardando nível → A na turma de baixo: ok");
   } finally {
+    await prisma.timeSlot.deleteMany({ where: { id: { in: extraSlotIds } } });
     await prisma.timeSlot.delete({ where: { id: timeSlot.id } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   }

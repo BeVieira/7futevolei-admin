@@ -1,6 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { levelSelect, requireActiveLevel } from "./levels";
+import {
+  levelSelect,
+  levelsOpenTo,
+  loadLevelRules,
+  requireActiveLevel,
+} from "./levels";
 import {
   AlreadyEnrolledError,
   LevelNotAvailableError,
@@ -141,6 +146,7 @@ export async function createTimeSlotsWithEnrollees(
       }
     }
 
+    const levelRules = await loadLevelRules(tx);
     const baseTime = Date.now();
     let sequence = 0;
     const createdIds: number[] = [];
@@ -185,7 +191,12 @@ export async function createTimeSlotsWithEnrollees(
             levelId: null,
           };
         } else {
-          const turmas = timeSlot.courts.filter(c => c.levelId === levelId);
+          // Turmas em que o nível entra, na ordem de preferência: o nível
+          // dele primeiro, depois (se pode) os mais fracos.
+          const openTo = levelsOpenTo(levelRules, levelId);
+          const turmas = openTo.flatMap(id =>
+            timeSlot.courts.filter(c => c.levelId === id),
+          );
           if (turmas.length === 0) {
             const levelName = user.level?.name;
             throw new LevelNotAvailableError(
@@ -201,7 +212,7 @@ export async function createTimeSlotsWithEnrollees(
             placement = {
               status: "CONFIRMED",
               courtId: court.id,
-              levelId,
+              levelId: court.levelId,
             };
           } else {
             placement = {

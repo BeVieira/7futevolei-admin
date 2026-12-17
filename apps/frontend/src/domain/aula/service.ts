@@ -79,7 +79,8 @@ function notifyClassesOpened(date: string, force: boolean) {
 
 // --- Níveis e turmas ---
 
-// O horário tem turma do nível do aluno? Sem nível passa (a inscrição fica
+// O horário tem turma em que o nível do aluno entra (a do nível dele ou, pra
+// quem pode, a de um nível mais fraco)? Sem nível passa (a inscrição fica
 // aguardando nível). É o que o backend confere na inscrição.
 function hasCourtForLevel(
   studentLevel: Level | null,
@@ -88,7 +89,7 @@ function hasCourtForLevel(
   return (
     studentLevel === null ||
     courts.some(court =>
-      levelService.isSameLevel(court.classLevel, studentLevel),
+      levelService.canUseCourtOfLevel(studentLevel, court.classLevel),
     )
   );
 }
@@ -134,9 +135,9 @@ type Placement<C> =
   | { status: "AWAITING_LEVEL" }
   | { status: "NO_TURMA" };
 
-// Mesma regra do backend (`placeInTurma`): com nível, a 1ª turma daquele
-// nível com vaga no lado; sem vaga, espera do nível; sem turma do nível,
-// não entra. Sem nível, aguardando nível. `taken(court)` = quantos
+// Mesma regra do backend (`placeInTurma`): com nível, a 1ª turma com vaga no
+// lado entre as que o nível dele usa (a do próprio nível antes das de nível
+// mais fraco); sem vaga, espera do nível; sem turma nenhuma, não entra. Sem nível, aguardando nível. `taken(court)` = quantos
 // confirmados já estão nela, no lado em questão.
 function placeInTurma<C extends PlacementCourt>(
   courts: C[],
@@ -144,9 +145,13 @@ function placeInTurma<C extends PlacementCourt>(
   taken: (court: C) => number,
 ): Placement<C> {
   if (level === null) return { status: "AWAITING_LEVEL" };
-  const turmas = courts.filter(c =>
-    levelService.isSameLevel(c.classLevel, level),
-  );
+  const turmas = courts
+    .filter(c => levelService.canUseCourtOfLevel(level, c.classLevel))
+    .sort(
+      (a, b) =>
+        levelService.courtPreference(level, a.classLevel) -
+        levelService.courtPreference(level, b.classLevel),
+    );
   if (turmas.length === 0) return { status: "NO_TURMA" };
   const court = turmas.find(c => taken(c) < Math.floor(c.capacity / 2));
   return court ? { status: "CONFIRMED", court } : { status: "WAITLISTED" };

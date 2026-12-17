@@ -38,16 +38,20 @@ enum ReceiptStatus {
 // `position` é a ordem do mais fraco pro mais forte. `active` aposenta um
 // nível sem apagar: turmas e inscrições antigas continuam apontando pra ele
 // (por isso as FKs são `Restrict`).
+// `canJoinLowerLevels`: quem é desse nível também entra em turma de qualquer
+// nível mais fraco (`position` menor), porque não atrapalha quem é de lá.
+// Preferência pela turma do próprio nível.
 model Level {
-  id          Int          @id @default(autoincrement())
-  name        String       @unique
-  position    Int          @unique
-  active      Boolean      @default(true)
-  users       User[]
-  courts      Court[]
-  enrollments Enrollment[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id                 Int          @id @default(autoincrement())
+  name               String       @unique
+  position           Int          @unique
+  active             Boolean      @default(true)
+  canJoinLowerLevels Boolean      @default(false)
+  users              User[]
+  courts             Court[]
+  enrollments        Enrollment[]
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
 }
 
 // Horário: onde o aluno se inscreve (ex.: qui 17/11, 07:00). Ele não

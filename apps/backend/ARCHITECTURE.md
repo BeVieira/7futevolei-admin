@@ -28,7 +28,7 @@ src/
     enrollment-service.ts     # inscrever/cancelar/remover; turma por nível, espera por nível, aguardando nível
     time-slot-service.ts      # postar rascunho, editar/excluir horário, acrescentar/editar/remover quadra
     class-session-lock.ts     # cálculo de trava de lista e fim da aula (data + horário)
-    levels.ts                 # tabela `Level`: `{ id, name }` da API, lista de ativos, `requireActiveLevel`
+    levels.ts                 # tabela `Level`: `LevelDto` da API, lista de ativos, `requireActiveLevel`, regra de elegibilidade (`levelsOpenTo`)
     prisma.ts                 # instância única do PrismaClient
     asyncHandler.ts           # adapta handler async pro Express
     swagger.ts                # schemas OpenAPI compartilhados
@@ -390,14 +390,22 @@ que entrou (`Enrollment.levelId`). Dentro do backend o nível circula como
 `levelId` (número); só quem precisa do nome (aviso de push, mensagem de
 erro) recebe o `{ id, name }`. Em `enrollment-service.ts`:
 
+- `levelsOpenTo(regras, levelId)` (`lib/levels.ts`) lista os níveis de turma
+  em que um aluno entra, em ordem de preferência: o dele e, se
+  `Level.canJoinLowerLevels` (Avançado A), os mais fracos, do mais próximo
+  pro mais distante. `levelsThatCanUse` é o inverso (alunos que entram numa
+  turma de certo nível).
 - `placeInTurma(tx, timeSlotId, side, levelId)` decide onde entra uma
-  inscrição: sem nível → `AWAITING_LEVEL`; com nível → a 1ª turma do nível
-  (`orderBy id`) com vaga no lado, senão `WAITLISTED` com `levelId`;
-  sem turma do nível → `LevelNotAvailableError` (409). Usado na inscrição
-  e ao classificar quem aguardava.
+  inscrição: sem nível → `AWAITING_LEVEL`; com nível → a 1ª turma com vaga
+  no lado entre os níveis de `levelsOpenTo` (`orderBy id` dentro do nível),
+  confirmado com o `levelId` **da turma**; senão `WAITLISTED` com o `levelId`
+  **da pessoa**; sem turma em nenhum desses níveis →
+  `LevelNotAvailableError` (409). Usado na inscrição e ao classificar quem
+  aguardava.
 - `promoteWaitlist(tx, timeSlotId, levelId, side)` sobe a espera de um
-  nível/lado, o mais antigo primeiro, enquanto houver vaga nas turmas do
-  nível. Chamado sempre que abre vaga: `deleteAndPromoteNext`
+  lado, o mais antigo primeiro, enquanto houver vaga nas turmas do nível:
+  primeiro quem espera no próprio nível e, só com essa fila vazia, quem
+  espera num nível mais forte com `canJoinLowerLevels`. Chamado sempre que abre vaga: `deleteAndPromoteNext`
   (cancelamento/remoção), turma nova, capacidade maior, nível de turma
   vazia, turma removida. Mudar o nível de uma turma com confirmados
   responde `CourtNotEmptyError` (409).
@@ -407,7 +415,7 @@ erro) recebe o `{ id, name }`. Em `enrollment-service.ts`:
   (`PUT /students/.../level`), as inscrições dele que
   aguardavam nível passam por `placeInTurma`. `routeAwaitingInTimeSlot`
   faz o mesmo pros já classificados de um horário quando ganha uma turma
-  do nível deles.
+  em que o nível deles entra.
 
 Postar o rascunho (`createTimeSlotsWithEnrollees`) aplica a mesma regra em
 memória, na ordem do rascunho. O front repete a regra (`aulaService.

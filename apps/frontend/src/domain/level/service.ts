@@ -11,6 +11,26 @@ function isSameLevel(a: Level | null, b: Level | null): boolean {
   return a !== null && b !== null && a.id === b.id;
 }
 
+// Mesma regra do backend (`levelsOpenTo`): o aluno entra na turma do próprio
+// nível e, se o nível dele tem `canJoinLowerLevels`, nas de nível mais fraco.
+// Sem nível não entra em nenhuma (fica aguardando nível).
+function canUseCourtOfLevel(student: Level | null, courtLevel: Level): boolean {
+  if (student === null) return false;
+  return (
+    isSameLevel(student, courtLevel) ||
+    (student.canJoinLowerLevels === true &&
+      courtLevel.position < student.position)
+  );
+}
+
+// Ordem de preferência das turmas de um aluno (menor primeiro): a do próprio
+// nível, depois as de baixo, da mais próxima pra mais distante.
+function courtPreference(student: Level, courtLevel: Level): number {
+  return isSameLevel(student, courtLevel)
+    ? -Number.MAX_SAFE_INTEGER
+    : -courtLevel.position;
+}
+
 // Posição do nível na lista da API (do mais fraco pro mais forte). Nível que
 // não está na lista (aposentado) vai pro fim.
 function levelRank(levels: Level[], level: Level): number {
@@ -26,6 +46,8 @@ function findLevelById(levels: Level[], id: unknown): Level | null {
 export const levelService = {
   listLevels,
   isSameLevel,
+  canUseCourtOfLevel,
+  courtPreference,
   levelRank,
   findLevelById,
 };

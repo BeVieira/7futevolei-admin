@@ -29,12 +29,14 @@ const options: swaggerJsdoc.Options = {
         Level: {
           type: "object",
           description:
-            "Nível de aula (tabela Level). A API sempre devolve { id, name }; quem escolhe um nível manda só o id.",
+            "Nível de aula (tabela Level). Quem escolhe um nível manda só o id. position é a ordem do mais fraco pro mais forte; canJoinLowerLevels diz se quem é desse nível também entra em turma de nível mais fraco.",
           properties: {
             id: { type: "integer", example: 1 },
             name: { type: "string", example: "Iniciante" },
+            position: { type: "integer", example: 1 },
+            canJoinLowerLevels: { type: "boolean", example: false },
           },
-          required: ["id", "name"],
+          required: ["id", "name", "position", "canJoinLowerLevels"],
         },
         Court: {
           type: "object",

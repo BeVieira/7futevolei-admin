@@ -274,9 +274,9 @@ src/domain/
       index.ts
     index.ts             # barrel do domínio: export * de types/api/service/useCases
 
-  level/                # níveis de aula (`Level = { id, name }`), vindos de GET /levels
+  level/                # níveis de aula (`Level = { id, name, position, canJoinLowerLevels }`), vindos de GET /levels
     types.ts               # `Level`
-    service.ts             # + puras: `isSameLevel` (compara por id), `levelRank` (ordem na lista), `findLevelById`
+    service.ts             # + puras: `isSameLevel` (compara por id), `canUseCourtOfLevel`/`courtPreference` (em quais turmas o nível entra; mesma regra do backend), `levelRank` (ordem na lista), `findLevelById`
     useCases/
       getLevels.ts           # useGetLevels — a única fonte da lista de níveis (seletores, filtros, ordem); nunca uma lista fixa no código
 

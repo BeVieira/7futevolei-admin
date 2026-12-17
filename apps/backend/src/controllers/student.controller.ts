@@ -31,6 +31,8 @@ type StudentRow = {
   side: "LEFT" | "RIGHT" | null;
   levelId: number | null;
   levelName: string | null;
+  levelPosition: number | null;
+  levelCanJoinLowerLevels: boolean | null;
   lastEnrolledAt: Date | null;
   phoneEncrypted: string | null;
 };
@@ -71,7 +73,9 @@ export async function listStudents(req: Request, res: Response) {
   const rows = await prisma.$queryRaw<StudentRow[]>(Prisma.sql`
     SELECT u."id", u."name", u."photoUrl",
            u."preferredSide"::text AS "side", l."id" AS "levelId",
-           l."name" AS "levelName", u."phoneEncrypted",
+           l."name" AS "levelName", l."position" AS "levelPosition",
+           l."canJoinLowerLevels" AS "levelCanJoinLowerLevels",
+           u."phoneEncrypted",
            (SELECT MAX(t."date") FROM "Enrollment" e
               JOIN "TimeSlot" t ON t."id" = e."timeSlotId"
              WHERE e."userId" = u."id") AS "lastEnrolledAt"
@@ -91,13 +95,26 @@ export async function listStudents(req: Request, res: Response) {
   // O celular volta só mascarado, pra o admin distinguir homônimos.
   res.json(
     rows.map(
-      ({ phoneEncrypted, lastEnrolledAt, levelId, levelName, ...row }) => {
+      ({
+        phoneEncrypted,
+        lastEnrolledAt,
+        levelId,
+        levelName,
+        levelPosition,
+        levelCanJoinLowerLevels,
+        ...row
+      }) => {
         const decrypted = phoneEncrypted ? decryptPhone(phoneEncrypted) : null;
         return {
           ...row,
           level:
             levelId !== null && levelName !== null
-              ? { id: levelId, name: levelName }
+              ? {
+                  id: levelId,
+                  name: levelName,
+                  position: levelPosition!,
+                  canJoinLowerLevels: levelCanJoinLowerLevels!,
+                }
               : null,
           phone: decrypted ? maskPhone(decrypted) : null,
           lastEnrolledAt: lastEnrolledAt

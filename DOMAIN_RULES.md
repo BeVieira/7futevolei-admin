@@ -200,10 +200,18 @@ false`) deixa de poder ser dado a aluno ou usado em turma nova, mas as
 turmas e inscrições antigas continuam apontando pra ele (e um nível com
 histórico não pode ser apagado).
 
-**Avançado A e Avançado B** são dois níveis independentes, como os outros: a
-turma é exclusiva de um deles e o aluno de um não entra na turma do outro. A
-migration `levels_table` passou tudo que era "Avançado" (turmas, inscrições
-e alunos) pra "Avançado A"; o admin move pro B quem for.
+**Avançado A e Avançado B** são dois níveis distintos: a turma é exclusiva
+de um deles e o aluno do B não entra na turma do A (nem o contrário, salvo a
+exceção abaixo). A migration `levels_table` passou tudo que era "Avançado"
+(turmas, inscrições e alunos) pra "Avançado A"; o admin move pro B quem for.
+
+**Avançado A entra em turma de nível mais fraco.** Ele não atrapalha quem é
+de baixo, então além da turma do Avançado A ele entra nas de Iniciante,
+Intermediário e Avançado B. Vale pra qualquer nível com a marca
+`canJoinLowerLevels` na tabela `Level` (só o Avançado A hoje; ligar ou
+desligar é um UPDATE na linha). A marca vale pros níveis de `position`
+menor; o Intermediário, por exemplo, continua só na turma dele. Ver a ordem
+de preferência em "Turmas e inscrição".
 
 Todo aluno tem um nível **dado pelo admin**, ou ainda não tem ("sem nível"). O nível fica na conta: o
 admin classifica **uma vez** e vale pras próximas aulas. O aluno vê o
@@ -227,7 +235,9 @@ próprio nível no perfil.
 
 Cada horário tem uma ou mais **turmas** (quadras), e **cada turma é
 exclusiva de um nível**, definido pelo admin ao criar o horário. Só entra
-numa turma quem é daquele nível — não existe exceção manual.
+numa turma quem é daquele nível — não existe exceção manual — mais a regra
+do nível com `canJoinLowerLevels` (Avançado A), que também entra nas turmas
+de nível mais fraco (ver "Níveis").
 
 O aluno se inscreve no **horário** (não escolhe turma). O sistema decide:
 
@@ -237,6 +247,17 @@ O aluno se inscreve no **horário** (não escolhe turma). O sistema decide:
   nível**. Se o horário **não tem turma do nível dele**, a inscrição é
   recusada (`409`, "Não há turma do seu nível neste horário") — logado, o
   card já mostra isso no lugar do botão. Vale igual pro admin inscrevendo.
+- **Avançado A:** tenta primeiro a turma do próprio nível; sem vaga (ou sem
+  turma) nela, as de nível mais fraco, da mais próxima pra mais distante
+  (Avançado B, Intermediário, Iniciante), sempre a 1ª com vaga no lado. Sem
+  vaga em nenhuma, vai pra **lista de espera do Avançado A**. Quem entra
+  numa turma de baixo conta como inscrito daquele nível (é o nível da
+  turma que vale na inscrição). Quando abre vaga numa turma de baixo, sobe
+  **primeiro a espera daquele nível** (Iniciante, por exemplo) e, só se ela
+  estiver vazia, o Avançado A mais antigo da espera. A recusa `409` só
+  acontece se o horário não tem turma de nenhum dos níveis que ele usa.
+  Quem entrou primeiro fica: um Iniciante que chega depois de um Avançado A
+  ter pego a última vaga vai pra espera.
 - **Sem nível:** a inscrição fica **"aguardando nível"** — não ocupa vaga
   e não está na espera de nenhuma turma. O admin vê a pessoa no card do
   horário, em "Aguardando nível", e dá o nível com um toque: a partir daí
